@@ -36,7 +36,7 @@ Runtime dependencies are declared in `pyproject.toml` and resolved in `uv.lock`.
 1.  Clone this repository to your local machine:
 
     ```bash
-    git clone https://github.com/mmuramatsu/Heart-rate-collector.git
+    git clone https://github.com/zew1me/Heart-rate-collector.git
     ```
 
 2.  Navigate to the project directory:
