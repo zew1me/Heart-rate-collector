@@ -1,0 +1,4 @@
+[lint]
+# Pyflakes catches unused imports and variables; ARG catches unused arguments.
+# RUF100 prevents stale noqa directives from hiding future violations.
+select = ["F", "ARG", "RUF100"]
