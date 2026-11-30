@@ -218,7 +218,6 @@ class Data_collector(QThread):
         Parameters:
             t (float): elapsed time in seconds since t0
             hr (int): heart rate in BPM
-            rr (float): RR interval value
         '''
 
         # Calculate the sdNN if necessary
