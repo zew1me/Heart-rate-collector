@@ -19,3 +19,5 @@ dev = ["pytest"]
 
 [tool.uv]
 package = false
+# Newer Qt5 wheels do not include Windows distributions.
+constraint-dependencies = ["pyqt5-qt5==5.15.2; sys_platform == 'win32'"]
