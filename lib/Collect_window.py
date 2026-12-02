@@ -301,9 +301,13 @@ class Collect_window(QMainWindow):
             self.save_button.setEnabled(True)
 
         if result is not None and not result.ok:
+            written = [str(path) for path in (result.rr_file, result.ecg_file, result.config_file)
+                       if path is not None]
+            detail = ('The following files were written:\n' + '\n'.join(written)
+                      if written else 'No output file could be written.')
+
             QMessageBox.warning(self, "Process incomplete",
-                                f'The recording stopped with an error:\n{result.error}\n\n'
-                                'The data collected until then was saved in the .csv files.')
+                                f'The recording stopped with an error:\n{result.error}\n\n{detail}')
             return
 
         QMessageBox.about(self, "Process complete", "The processing is complete. All data are saved in .csv files.")

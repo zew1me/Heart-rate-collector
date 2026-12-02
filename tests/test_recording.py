@@ -310,6 +310,23 @@ def test_request_stop_before_run_skips_the_connection(monkeypatch, tmp_path):
     assert result.rr_file is None
 
 
+def test_save_failure_is_reported(monkeypatch, tmp_path):
+    packets = {HEART_RATE: [heart_rate_packet(70, [900])]}
+    session = build_session(monkeypatch, FakeClient(packets), tmp_path)
+
+    def fail(*_args, **_kwargs):
+        raise OSError('disk full')
+
+    monkeypatch.setattr(session.data_rr, 'save_raw_data', fail)
+
+    result = asyncio.run(session.run())
+
+    assert not result.ok
+    assert result.error == 'disk full'
+    assert result.rr_file is None
+    assert result.config_file is None
+
+
 def test_connection_error_is_reported_and_config_is_saved(monkeypatch, tmp_path):
     session = build_session(monkeypatch, FakeClient(connected=False), tmp_path)
 
