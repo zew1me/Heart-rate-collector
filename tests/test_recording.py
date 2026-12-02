@@ -103,9 +103,10 @@ class MemorySensor:
         self.closed = False
 
     @asynccontextmanager
-    async def stream(self, _address, *, on_heart_rate, on_ecg, on_disconnected, log):
+    async def stream(self, _address, *, on_heart_rate, on_ecg, on_disconnected, stop_requested, log):
         assert on_ecg is None
         assert callable(on_disconnected)
+        assert not stop_requested()
         log('Fake sensor connected')
         self.opened = True
         try:
@@ -382,6 +383,36 @@ def test_failed_ecg_write_preserves_rr_and_settings(monkeypatch, tmp_path):
     assert result.ecg_file is None
     assert result.rr_file.is_file()
     assert result.config_file.is_file()
+
+
+def test_stop_during_setup_disconnects_and_saves(monkeypatch, tmp_path):
+    async def run():
+        read_started = asyncio.Event()
+        read_cancelled = asyncio.Event()
+
+        class BlockingClient(FakeClient):
+            async def read_gatt_char(self, uuid):
+                assert uuid == MODEL_NBR_UUID
+                read_started.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    read_cancelled.set()
+
+        client = BlockingClient()
+        session = build_session(monkeypatch, client, tmp_path)
+        task = asyncio.create_task(session.run())
+        await asyncio.wait_for(read_started.wait(), timeout=2)
+        session.request_stop()
+        result = await asyncio.wait_for(task, timeout=2)
+
+        assert read_cancelled.is_set()
+        assert not client.is_connected
+        assert result.ok
+        assert result.config_file.is_file()
+        assert result.rr_file is None
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize('duration', [None, 60])

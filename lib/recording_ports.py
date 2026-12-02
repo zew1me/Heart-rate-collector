@@ -36,6 +36,10 @@ class DeviceStatus:
         ]
 
 
+class SensorSetupStopped(Exception):
+    """A stop was requested before the sensor finished starting."""
+
+
 class SensorSource(Protocol):
     def stream(
         self,
@@ -44,6 +48,7 @@ class SensorSource(Protocol):
         on_heart_rate: Callable[[HeartRateMeasurement], None],
         on_ecg: Callable[[EcgMeasurement], None] | None,
         on_disconnected: Callable[[], None],
+        stop_requested: Callable[[], bool],
         log: Callable[[str], None],
     ) -> AbstractAsyncContextManager[DeviceStatus]:
         """Open, subscribe, then yield status; release the connection on exit."""

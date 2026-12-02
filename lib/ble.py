@@ -6,13 +6,14 @@ and the command line interface can share the same Bluetooth code.
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from bleak import BleakClient, BleakScanner
 
 from lib.polar_packets import decode_ecg, decode_heart_rate
-from lib.recording_ports import DeviceStatus
+from lib.recording_ports import DeviceStatus, SensorSetupStopped
 
 # UUID for model number
 MODEL_NBR_UUID = '00002a24-0000-1000-8000-00805f9b34fb'
@@ -37,6 +38,7 @@ POLAR_NAME_HINT = 'polar'
 UNKNOWN_DEVICE_NAME = 'Unknown/No Name'
 # Default time spent listening for BLE advertisements
 SCAN_TIMEOUT_SECONDS = 5.0
+SETUP_STOP_POLL_SECONDS = 0.1
 
 
 class BleOperationError(RuntimeError):
@@ -131,7 +133,7 @@ class BleakSensor:
     """Translate Bleak notifications into typed measurements."""
 
     @asynccontextmanager
-    async def stream(self, address, *, on_heart_rate, on_ecg, on_disconnected, log):
+    async def stream(self, address, *, on_heart_rate, on_ecg, on_disconnected, stop_requested, log):
         def handle_heart_rate(_sender, packet):
             measurement = decode_heart_rate(packet)
             if measurement is not None:
@@ -142,10 +144,15 @@ class BleakSensor:
             if measurement is not None and on_ecg is not None:
                 on_ecg(measurement)
 
+        # Let Bleak finish the native connect attempt. Cancelling it before
+        # context entry can leave a CoreBluetooth connection pending.
         async with BleakClient(address, disconnected_callback=lambda _client: on_disconnected()) as client:
-            status = await read_status_from_client(client)
+            if stop_requested():
+                raise SensorSetupStopped()
             subscriptions = []
-            try:
+
+            async def subscribe():
+                status = await read_status_from_client(client)
                 if on_ecg is not None:
                     await client.read_gatt_char(PMD_CONTROL)
                     await client.write_gatt_char(PMD_CONTROL, ECG_WRITE)
@@ -154,6 +161,22 @@ class BleakSensor:
 
                 await client.start_notify(HEART_RATE, handle_heart_rate)
                 subscriptions.append(HEART_RATE)
+                return status
+
+            setup = asyncio.create_task(subscribe())
+            try:
+                try:
+                    while not setup.done():
+                        if stop_requested():
+                            raise SensorSetupStopped()
+                        if not client.is_connected:
+                            raise BleOperationError('Sensor disconnected during setup')
+                        await asyncio.wait({setup}, timeout=SETUP_STOP_POLL_SECONDS)
+                    status = setup.result()
+                finally:
+                    if not setup.done():
+                        setup.cancel()
+                        await asyncio.gather(setup, return_exceptions=True)
                 yield status
             finally:
                 # Stop all subscriptions even if one stop fails or the second

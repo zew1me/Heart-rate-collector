@@ -96,8 +96,7 @@ def record(device: str = typer.Argument(..., metavar='DEVICE',
 
     # Turn Ctrl+C into a stop request so that the data recorded so far is saved
     # and the device is disconnected instead of the process dying mid-stream.
-    # A second Ctrl+C aborts immediately, which matters while the process is
-    # waiting for a connection attempt that the stop request cannot interrupt.
+    # A second Ctrl+C aborts immediately if native connect or cleanup is stuck.
     presses = []
 
     def request_stop(_signum, _frame):

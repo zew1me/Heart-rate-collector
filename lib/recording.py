@@ -14,7 +14,9 @@ from lib.Data import session_timestamp
 from lib.Data_ecg import Data_ecg
 from lib.Data_rr import Data_rr
 from lib.heart_signal_processor import clean_rr_intervals
-from lib.recording_ports import EcgMeasurement, HeartRateMeasurement, RecordingOutput, SensorSource
+from lib.recording_ports import (
+    EcgMeasurement, HeartRateMeasurement, RecordingOutput, SensorSetupStopped, SensorSource,
+)
 
 # Sampling rate of Polar H10
 SAMPLING_RATE_HZ = 130.0
@@ -137,6 +139,8 @@ class RecordingSession:
 
         try:
             await self._record()
+        except SensorSetupStopped:
+            pass
         except Exception as error:
             result.error = str(error) or type(error).__name__
             self.log(f'Error: {result.error}')
@@ -167,6 +171,7 @@ class RecordingSession:
             on_heart_rate=self._handle_heart_rate,
             on_ecg=self._handle_ecg if self.capture_ecg else None,
             on_disconnected=self._on_disconnected,
+            stop_requested=lambda: self._stop_requested,
             log=self.log,
         ) as status:
             self.log('------ Device is connected ------')
