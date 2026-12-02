@@ -18,7 +18,7 @@ class Data_collector(QThread):
     start_collecting = pyqtSignal()
     plot_signal = pyqtSignal(float, float, int)
     stop_signal = pyqtSignal()
-    finished_signal = pyqtSignal()
+    finished_signal = pyqtSignal(object)
 
 
     def __init__(self, address, display_graph, capture_ecg, save_current_time, output_filename, setting_values):
@@ -53,10 +53,10 @@ class Data_collector(QThread):
         This function perform the data collection
         '''
 
-        asyncio.run(self.session.run())
+        result = asyncio.run(self.session.run())
 
-        # Send a signal to the main thread
-        self.finished_signal.emit()
+        # Send the outcome to the main thread
+        self.finished_signal.emit(result)
 
 
     def stop(self):

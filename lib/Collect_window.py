@@ -287,15 +287,24 @@ class Collect_window(QMainWindow):
         self.state.append(state)
 
 
-    def collection_finished(self):
+    def collection_finished(self, result=None):
         '''
         This function are called when the WorkerThread are finished
+
+        Parameters:
+            result (RecordingResult): outcome of the recording, when available
         '''
 
         self.is_processing = False
 
         if self.display_graph:
             self.save_button.setEnabled(True)
+
+        if result is not None and not result.ok:
+            QMessageBox.warning(self, "Process incomplete",
+                                f'The recording stopped with an error:\n{result.error}\n\n'
+                                'The data collected until then was saved in the .csv files.')
+            return
 
         QMessageBox.about(self, "Process complete", "The processing is complete. All data are saved in .csv files.")
         return
