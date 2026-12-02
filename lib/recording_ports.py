@@ -43,6 +43,7 @@ class SensorSource(Protocol):
         *,
         on_heart_rate: Callable[[HeartRateMeasurement], None],
         on_ecg: Callable[[EcgMeasurement], None] | None,
+        on_disconnected: Callable[[], None],
         log: Callable[[str], None],
     ) -> AbstractAsyncContextManager[DeviceStatus]:
         """Open, subscribe, then yield status; release the connection on exit."""

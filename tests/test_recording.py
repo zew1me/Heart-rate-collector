@@ -103,8 +103,9 @@ class MemorySensor:
         self.closed = False
 
     @asynccontextmanager
-    async def stream(self, _address, *, on_heart_rate, on_ecg, log):
+    async def stream(self, _address, *, on_heart_rate, on_ecg, on_disconnected, log):
         assert on_ecg is None
+        assert callable(on_disconnected)
         log('Fake sensor connected')
         self.opened = True
         try:
@@ -139,7 +140,11 @@ def memory_session(prefix, **kwargs):
 
 def build_session(monkeypatch, client, tmp_path, **kwargs):
     """Create a session wired to a fake client and a fast polling interval."""
-    monkeypatch.setattr(ble, 'BleakClient', lambda _address: client)
+    def factory(_address, *, disconnected_callback):
+        client.on_disconnect = disconnected_callback
+        return client
+
+    monkeypatch.setattr(ble, 'BleakClient', factory)
     monkeypatch.setattr(recording, 'POLL_INTERVAL_SECONDS', 0.01)
 
     kwargs.setdefault('duration', 0.02)
@@ -375,6 +380,29 @@ def test_failed_ecg_write_preserves_rr_and_settings(monkeypatch, tmp_path):
     assert result.error == 'ECG: disk full'
     assert result.rr_samples == result.ecg_samples == 1
     assert result.ecg_file is None
+    assert result.rr_file.is_file()
+    assert result.config_file.is_file()
+
+
+@pytest.mark.parametrize('duration', [None, 60])
+def test_connection_loss_saves_partial_samples_and_fails(monkeypatch, tmp_path, duration):
+    packets = {HEART_RATE: [heart_rate_packet(70, [900])]}
+    client = FakeClient(packets)
+
+    def disconnect_after_starting():
+        client.is_connected = False
+        client.on_disconnect(client)
+
+    session = build_session(monkeypatch, client, tmp_path, duration=duration,
+                            on_started=disconnect_after_starting)
+
+    async def run_with_deadline():
+        return await asyncio.wait_for(session.run(), timeout=1)
+
+    result = asyncio.run(run_with_deadline())
+
+    assert result.error == 'Sensor disconnected during recording'
+    assert result.rr_samples == 1
     assert result.rr_file.is_file()
     assert result.config_file.is_file()
 

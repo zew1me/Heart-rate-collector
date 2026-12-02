@@ -131,7 +131,7 @@ class BleakSensor:
     """Translate Bleak notifications into typed measurements."""
 
     @asynccontextmanager
-    async def stream(self, address, *, on_heart_rate, on_ecg, log):
+    async def stream(self, address, *, on_heart_rate, on_ecg, on_disconnected, log):
         def handle_heart_rate(_sender, packet):
             measurement = decode_heart_rate(packet)
             if measurement is not None:
@@ -142,7 +142,7 @@ class BleakSensor:
             if measurement is not None and on_ecg is not None:
                 on_ecg(measurement)
 
-        async with BleakClient(address) as client:
+        async with BleakClient(address, disconnected_callback=lambda _client: on_disconnected()) as client:
             status = await read_status_from_client(client)
             subscriptions = []
             try:
@@ -159,6 +159,8 @@ class BleakSensor:
                 # Stop all subscriptions even if one stop fails or the second
                 # subscription could not be opened.
                 for characteristic in reversed(subscriptions):
+                    if not client.is_connected:
+                        break
                     try:
                         await client.stop_notify(characteristic)
                     except Exception as error:

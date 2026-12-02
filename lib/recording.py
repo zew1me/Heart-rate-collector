@@ -105,6 +105,7 @@ class RecordingSession:
         self.output = output
 
         self._stop_requested = False
+        self._disconnected = False
 
         # Timestamp shared by every file written for this session
         self.timestamp = session_timestamp()
@@ -120,6 +121,9 @@ class RecordingSession:
         '''
 
         self._stop_requested = True
+
+    def _on_disconnected(self) -> None:
+        self._disconnected = True
 
     async def run(self):
         '''
@@ -162,6 +166,7 @@ class RecordingSession:
             self.address,
             on_heart_rate=self._handle_heart_rate,
             on_ecg=self._handle_ecg if self.capture_ecg else None,
+            on_disconnected=self._on_disconnected,
             log=self.log,
         ) as status:
             self.log('------ Device is connected ------')
@@ -174,6 +179,8 @@ class RecordingSession:
             deadline = time.monotonic() + self.duration if self.duration else None
             try:
                 while not self._stop_requested:
+                    if self._disconnected:
+                        raise RuntimeError('Sensor disconnected during recording')
                     if deadline is not None and time.monotonic() >= deadline:
                         break
                     await asyncio.sleep(POLL_INTERVAL_SECONDS)
