@@ -96,8 +96,22 @@ def record(device: str = typer.Argument(..., metavar='DEVICE',
 
     # Turn Ctrl+C into a stop request so that the data recorded so far is saved
     # and the device is disconnected instead of the process dying mid-stream.
+    # A second Ctrl+C aborts immediately, which matters while the process is
+    # waiting for a connection attempt that the stop request cannot interrupt.
+    presses = []
+
+    def request_stop(_signum, _frame):
+        presses.append(1)
+
+        if len(presses) == 1:
+            session.request_stop()
+            return
+
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        raise KeyboardInterrupt
+
     previous_handler = signal.getsignal(signal.SIGINT)
-    signal.signal(signal.SIGINT, lambda _signum, _frame: session.request_stop())
+    signal.signal(signal.SIGINT, request_stop)
 
     try:
         result = asyncio.run(session.run())

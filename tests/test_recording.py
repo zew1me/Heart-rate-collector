@@ -294,6 +294,21 @@ def test_request_stop_ends_the_recording(monkeypatch, tmp_path):
     assert result.rr_samples == 1
 
 
+def test_request_stop_before_run_skips_the_connection(monkeypatch, tmp_path):
+    def factory(_address):
+        raise AssertionError('the session must not connect after a stop request')
+
+    monkeypatch.setattr(recording, 'BleakClient', factory)
+
+    session = parsing_session(tmp_path)
+    session.request_stop()
+
+    result = asyncio.run(session.run())
+
+    assert result.ok
+    assert result.rr_file is None
+
+
 def test_connection_error_is_reported_and_config_is_saved(monkeypatch, tmp_path):
     session = build_session(monkeypatch, FakeClient(connected=False), tmp_path)
 

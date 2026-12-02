@@ -161,6 +161,11 @@ class RecordingSession:
         Open the connection and stream until stopped or the duration elapses
         '''
 
+        if self._stop_requested:
+            # A stop request that arrived before the connection was opened (an
+            # early Ctrl+C) must not start a recording.
+            return
+
         self.log('------ Connecting to the Polar H10 ------\n\n')
 
         async with BleakClient(self.address) as client:
