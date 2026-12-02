@@ -172,6 +172,17 @@ def test_record_returns_an_error_exit_code(monkeypatch, tmp_path):
     assert 'Error: connection lost' in result.output
 
 
+def test_record_distinguishes_unsaved_samples_from_no_samples(monkeypatch, tmp_path):
+    outcome = stub_session(monkeypatch, tmp_path, error='disk full')
+    outcome.rr_file = None
+
+    result = runner.invoke(cli.app, ['record', 'AA:BB'])
+
+    assert result.exit_code == 1
+    assert 'Collected 42 RR samples' in result.output
+    assert 'No samples were recorded' not in result.output
+
+
 def test_record_requires_a_device():
     result = runner.invoke(cli.app, ['record'])
 

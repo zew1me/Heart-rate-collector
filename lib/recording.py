@@ -295,23 +295,29 @@ class RecordingSession:
             result (RecordingResult): object filled with the written files
         '''
 
-        self.output.prepare(self.output_prefix)
-
         result.rr_samples = len(self.data_rr.time)
         result.ecg_samples = len(self.data_ecg.time)
+        self.output.prepare(self.output_prefix)
+        errors = []
 
-        if self.data_ecg.time:
-            result.ecg_file = self.output.write_ecg(
-                self.output_prefix, self.timestamp, self.data_ecg, self.save_current_time,
-            )
-            self.log(f'------ Save raw data in "{result.ecg_file}" ------\n\n')
+        def write(label, writer, *args):
+            try:
+                path = writer(self.output_prefix, self.timestamp, *args)
+            except Exception as error:
+                errors.append(f'{label}: {str(error) or type(error).__name__}')
+                return None
+            self.log(f'------ Saved {label} to "{path}" ------')
+            return path
 
-        if self.data_rr.time:
-            result.rr_file = self.output.write_rr(
-                self.output_prefix, self.timestamp, self.data_rr, self.save_current_time,
+        if result.ecg_samples:
+            result.ecg_file = write('ECG', self.output.write_ecg, self.data_ecg, self.save_current_time)
+
+        if result.rr_samples:
+            result.rr_file = write(
+                'RR', self.output.write_rr, self.data_rr, self.save_current_time,
                 self.settings['representation_type_value'] == 'sdNN',
             )
-            self.log(f'------ Save raw data in "{result.rr_file}" ------\n\n')
 
-        result.config_file = self.output.write_settings(self.output_prefix, self.timestamp, self.settings)
-        self.log(f'------ Save config in "{result.config_file}" ------\n\n')
+        result.config_file = write('settings', self.output.write_settings, self.settings)
+        if errors:
+            raise OSError('; '.join(errors))

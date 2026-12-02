@@ -118,7 +118,7 @@ def record(device: str = typer.Argument(..., metavar='DEVICE',
     finally:
         signal.signal(signal.SIGINT, previous_handler)
 
-    if result.rr_file is None and result.ecg_file is None:
+    if not (result.rr_samples or result.ecg_samples):
         typer.echo('No samples were recorded.', err=True)
 
     for path in (result.rr_file, result.ecg_file, result.config_file):

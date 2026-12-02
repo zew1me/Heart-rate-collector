@@ -360,21 +360,23 @@ def test_request_stop_before_run_skips_the_connection(tmp_path):
     assert not source.opened
 
 
-def test_save_failure_is_reported(monkeypatch, tmp_path):
-    packets = {HEART_RATE: [heart_rate_packet(70, [900])]}
-    session = build_session(monkeypatch, FakeClient(packets), tmp_path)
+def test_failed_ecg_write_preserves_rr_and_settings(monkeypatch, tmp_path):
+    packets = {HEART_RATE: [heart_rate_packet(70, [900])], PMD_DATA: [ecg_packet([10])]}
+    session = build_session(monkeypatch, FakeClient(packets), tmp_path, capture_ecg=True)
 
     def fail(*_args, **_kwargs):
         raise OSError('disk full')
 
-    monkeypatch.setattr(session.output, 'write_rr', fail)
+    monkeypatch.setattr(session.output, 'write_ecg', fail)
 
     result = asyncio.run(session.run())
 
     assert not result.ok
-    assert result.error == 'disk full'
-    assert result.rr_file is None
-    assert result.config_file is None
+    assert result.error == 'ECG: disk full'
+    assert result.rr_samples == result.ecg_samples == 1
+    assert result.ecg_file is None
+    assert result.rr_file.is_file()
+    assert result.config_file.is_file()
 
 
 def test_connection_error_is_reported_and_config_is_saved(monkeypatch, tmp_path):
