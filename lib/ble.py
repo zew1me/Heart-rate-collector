@@ -6,9 +6,13 @@ and the command line interface can share the same Bluetooth code.
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from bleak import BleakClient, BleakScanner
+
+from lib.polar_packets import decode_ecg, decode_heart_rate
+from lib.recording_ports import DeviceStatus
 
 # UUID for model number
 MODEL_NBR_UUID = '00002a24-0000-1000-8000-00805f9b34fb'
@@ -56,27 +60,6 @@ class DiscoveredDevice:
         Whether the advertised name identifies a Polar sensor.
         '''
         return POLAR_NAME_HINT in self.name.lower()
-
-
-@dataclass(frozen=True)
-class DeviceStatus:
-    '''
-    Status information read from a connected sensor.
-    '''
-
-    model_number: str
-    manufacturer: str
-    battery_level: int
-
-    def as_lines(self):
-        '''
-        Format the status as the lines shown by the GUI and the CLI.
-        '''
-        return [
-            f'Model Number: {self.model_number}',
-            f'Manufacturer Name: {self.manufacturer}',
-            f'Battery Level: {self.battery_level}%',
-        ]
 
 
 def describe_error(error):
@@ -142,3 +125,41 @@ async def read_device_status(address):
     '''
     async with BleakClient(address) as client:
         return await read_status_from_client(client)
+
+
+class BleakSensor:
+    """Translate Bleak notifications into typed measurements."""
+
+    @asynccontextmanager
+    async def stream(self, address, *, on_heart_rate, on_ecg, log):
+        def handle_heart_rate(_sender, packet):
+            measurement = decode_heart_rate(packet)
+            if measurement is not None:
+                on_heart_rate(measurement)
+
+        def handle_ecg(_sender, packet):
+            measurement = decode_ecg(packet)
+            if measurement is not None and on_ecg is not None:
+                on_ecg(measurement)
+
+        async with BleakClient(address) as client:
+            status = await read_status_from_client(client)
+            subscriptions = []
+            try:
+                if on_ecg is not None:
+                    await client.read_gatt_char(PMD_CONTROL)
+                    await client.write_gatt_char(PMD_CONTROL, ECG_WRITE)
+                    await client.start_notify(PMD_DATA, handle_ecg)
+                    subscriptions.append(PMD_DATA)
+
+                await client.start_notify(HEART_RATE, handle_heart_rate)
+                subscriptions.append(HEART_RATE)
+                yield status
+            finally:
+                # Stop all subscriptions even if one stop fails or the second
+                # subscription could not be opened.
+                for characteristic in reversed(subscriptions):
+                    try:
+                        await client.stop_notify(characteristic)
+                    except Exception as error:
+                        log(f'Warning: could not stop the notifications: {describe_error(error)}')

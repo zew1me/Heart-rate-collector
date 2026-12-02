@@ -12,7 +12,7 @@ from pathlib import Path
 import typer
 
 from lib.ble import describe_error, discover_devices, read_device_status
-from lib.recording import RecordingSession
+from lib.wiring import create_recording_session
 
 app = typer.Typer(add_completion=False, no_args_is_help=True,
                   help='Collect heart rate and ECG data from a Polar H10 sensor.')
@@ -85,7 +85,7 @@ def record(device: str = typer.Argument(..., metavar='DEVICE',
     snapshot of the settings used for the session.
     '''
 
-    session = RecordingSession(device,
+    session = create_recording_session(device,
                                output,
                                capture_ecg=ecg,
                                save_current_time=save_current_time,

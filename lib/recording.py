@@ -1,10 +1,4 @@
-"""Qt-free heart rate and ECG recording pipeline.
-
-Both the GUI (through :class:`lib.Data_collector.Data_collector`) and the
-command line interface (``python -m lib.cli``) drive a
-:class:`RecordingSession`, so the BLE packet handling and the CSV output live
-in exactly one place.
-"""
+"""Recording use case shared by the GUI and CLI."""
 
 from __future__ import annotations
 
@@ -15,21 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
-from bleak import BleakClient
 
-from lib.ble import (
-    ECG_WRITE,
-    HEART_RATE,
-    PMD_CONTROL,
-    PMD_DATA,
-    describe_error,
-    read_status_from_client,
-)
 from lib.Data import session_timestamp
 from lib.Data_ecg import Data_ecg
 from lib.Data_rr import Data_rr
 from lib.heart_signal_processor import clean_rr_intervals
+from lib.recording_ports import EcgMeasurement, HeartRateMeasurement, RecordingOutput, SensorSource
 
 # Sampling rate of Polar H10
 SAMPLING_RATE_HZ = 130.0
@@ -79,13 +64,13 @@ class RecordingSession:
     '''
     Class responsible for recording HR/RR (and optionally ECG) data.
 
-    The session is independent of Qt: the GUI wraps it in a ``QThread`` and
-    the CLI awaits it directly. Data collected before an error or a stop
-    request is always saved.
+    The GUI wraps this use case in a ``QThread`` and the CLI awaits it
+    directly. Both provide a sensor and an output adapter.
     '''
 
     def __init__(self, address, output_prefix, capture_ecg=False, save_current_time=False,
-                 settings=None, duration=None, on_started=None, on_point=None, log=print):
+                 settings=None, duration=None, on_started=None, on_point=None, log=print,
+                 *, source: SensorSource, output: RecordingOutput):
         '''
         Initialize the recording session
 
@@ -98,7 +83,9 @@ class RecordingSession:
             duration (float): seconds to record for, or None to record until stopped;
             on_started (callable): called once the device starts streaming;
             on_point (callable): called with (x, y, state) for every processed point;
-            log (callable): sink for the progress messages.
+            log (callable): sink for the progress messages;
+            source (SensorSource): supplies decoded measurements;
+            output (RecordingOutput): persists collected samples and settings.
         '''
 
         self.address = address
@@ -114,6 +101,8 @@ class RecordingSession:
         self.on_started = on_started
         self.on_point = on_point
         self.log = log
+        self.source = source
+        self.output = output
 
         self._stop_requested = False
 
@@ -145,14 +134,15 @@ class RecordingSession:
         try:
             await self._record()
         except Exception as error:
-            result.error = describe_error(error)
+            result.error = str(error) or type(error).__name__
             self.log(f'Error: {result.error}')
 
         try:
             self._save(result)
         except Exception as error:
-            result.error = result.error or describe_error(error)
-            self.log(f'Error: {result.error}')
+            message = str(error) or type(error).__name__
+            result.error = f'{result.error}; could not save output: {message}' if result.error else message
+            self.log(f'Error: {message}')
 
         return result
 
@@ -168,104 +158,31 @@ class RecordingSession:
 
         self.log('------ Connecting to the Polar H10 ------\n\n')
 
-        async with BleakClient(self.address) as client:
-            status = await read_status_from_client(client)
-
+        async with self.source.stream(
+            self.address,
+            on_heart_rate=self._handle_heart_rate,
+            on_ecg=self._handle_ecg if self.capture_ecg else None,
+            log=self.log,
+        ) as status:
             self.log('------ Device is connected ------')
             for line in status.as_lines():
                 self.log(line)
-
-            await self._stream(client)
-
-    async def _stream(self, client):
-        '''
-        Subscribe to the device notifications and wait for a stop condition
-
-        Parameters:
-            client (BleakClient): Client connected to the device
-        '''
-
-        streaming = False
-
-        try:
-            if self.capture_ecg:
-                await client.read_gatt_char(PMD_CONTROL)
-                await client.write_gatt_char(PMD_CONTROL, ECG_WRITE)
-                # Start receiving ecg data
-                await client.start_notify(PMD_DATA, self._handle_ecg)
-
-            # Start receiving data
-            await client.start_notify(HEART_RATE, self._handle_heart_rate)
-
-            streaming = True
-
             self.log('------ Start to recording data ------')
             if self.on_started is not None:
                 self.on_started()
 
             deadline = time.monotonic() + self.duration if self.duration else None
-
-            while not self._stop_requested:
-                if deadline is not None and time.monotonic() >= deadline:
-                    break
-                await asyncio.sleep(POLL_INTERVAL_SECONDS)
-        finally:
-            if streaming:
+            try:
+                while not self._stop_requested:
+                    if deadline is not None and time.monotonic() >= deadline:
+                        break
+                    await asyncio.sleep(POLL_INTERVAL_SECONDS)
+            finally:
                 self.log('------ Recording stopped  ------\n\n')
-                await self._stop_notifications(client)
 
-    async def _stop_notifications(self, client):
-        '''
-        Stop receiving data from the device
-
-        Parameters:
-            client (BleakClient): Client connected to the device
-        '''
-
-        try:
-            await client.stop_notify(HEART_RATE)
-
-            if self.capture_ecg:
-                await client.stop_notify(PMD_DATA)
-        except Exception as error:
-            # The sensor may already be out of range, which is not an error
-            # reported to the user: the collected data is still saved.
-            self.log(f'Warning: could not stop the notifications: {describe_error(error)}')
-
-    def _handle_heart_rate(self, _sender, data):
-        '''
-        Store heart rate (bpm) and RR intervals (milliseconds) from a BLE
-        Heart Rate Measurement notification. Ignore packets without complete
-        RR data.
-
-        Parameters:
-            data (bytearray): Heart rate measurement received from the device
-                Byte 0 - Flags:
-                    Bit 0 - Heart rate value format: 0 -> UINT8 bpm, 1 -> UINT16 bpm
-                    Bit 1..2 - Sensor contact status
-                    Bit 3 - Energy expended status
-                    Bit 4 - RR-interval: 0 -> No values are present, 1 -> One or more
-                    values are present
-                    Bit 5, 6 and 7 - Unused
-        '''
-
-        if not data or not (data[0] & 0x10):
-            return
-
-        flags = data[0]
-        hr_end = 3 if flags & 0x01 else 2
-        rr_start = hr_end + (2 if flags & 0x08 else 0)
-        rr_size = len(data) - rr_start
-
-        if rr_size < 2 or rr_size % 2:
-            return
-
-        hr = int.from_bytes(data[1:hr_end], byteorder='little')
-        # BLE encodes each UINT16 RR interval in units of 1/1024 second.
-        rr_intervals_ms = [
-            int.from_bytes(data[i:i + 2], byteorder='little') * (1000.0 / 1024)
-            for i in range(rr_start, len(data), 2)
-        ]
+    def _handle_heart_rate(self, measurement: HeartRateMeasurement) -> None:
+        hr = measurement.bpm
+        rr_intervals_ms = measurement.rr_intervals_ms
 
         received_at = time.time()
         if not self.data_rr.time:
@@ -344,18 +261,7 @@ class RecordingSession:
                 x = t if not self.save_current_time else len(self.data_rr.time) - 1
                 self.on_point(float(x), float(value), self.data_rr.state[-1])
 
-    def _handle_ecg(self, _sender, data):
-        '''
-        Parse the data receive from the device into numeric values and stores it in
-        a Data object.
-
-        Parameters:
-            data (bytearray): ECG measurement received from the device
-        '''
-
-        if data[0] != 0x00:
-            return
-
+    def _handle_ecg(self, measurement: EcgMeasurement) -> None:
         cur_pc_time = time.time()
 
         if self.save_current_time:
@@ -368,47 +274,18 @@ class RecordingSession:
         else:
             t = cur_pc_time - self.data_ecg.t0
 
-        base_timestamp_ns = self._convert_to_unsigned_long(data, 1, 8)
-        step = 3
-        samples = data[10:]
-        offset = 0
-        sample_index = 0
-
         sampling_interval_ns = 1_000_000_000 / SAMPLING_RATE_HZ
         sampling_interval_s = 1.0 / SAMPLING_RATE_HZ
         sampling_interval_delta = datetime.timedelta(seconds=sampling_interval_s)
 
-        while offset < len(samples):
-            ecg = self._convert_array_to_signed_int(samples, offset, step)
-            offset += step
-
+        for sample_index, ecg in enumerate(measurement.samples):
             self.data_ecg.time.append(t + (sample_index * sampling_interval_s))
-            self.data_ecg.timestamp.append(base_timestamp_ns + (sample_index * sampling_interval_ns))
+            self.data_ecg.timestamp.append(measurement.timestamp_ns + (sample_index * sampling_interval_ns))
             self.data_ecg.ecg.append(ecg)
 
             if self.save_current_time:
                 incremented_cur_t = cur_t + (sample_index * sampling_interval_delta)
                 self.data_ecg.current_time.append(incremented_cur_t.time())
-
-            sample_index += 1
-
-    def _convert_array_to_signed_int(self, data, offset, length):
-        '''
-        This function convert a bytearray in a signed int
-        '''
-
-        return int.from_bytes(
-            bytearray(data[offset:offset + length]), byteorder='little', signed=True,
-        )
-
-    def _convert_to_unsigned_long(self, data, offset, length):
-        '''
-        This function convert to a unsigned long
-        '''
-
-        return int.from_bytes(
-            bytearray(data[offset:offset + length]), byteorder='little', signed=False,
-        )
 
     def _save(self, result):
         '''
@@ -418,40 +295,23 @@ class RecordingSession:
             result (RecordingResult): object filled with the written files
         '''
 
-        self.output_prefix.parent.mkdir(parents=True, exist_ok=True)
+        self.output.prepare(self.output_prefix)
 
         result.rr_samples = len(self.data_rr.time)
         result.ecg_samples = len(self.data_ecg.time)
 
         if self.data_ecg.time:
-            # Saving the Raw data (time, timestamp, ecg)
-            result.ecg_file = Path(self.data_ecg.save_raw_data(
-                f'{self.output_prefix}-ecg', self.save_current_time, timestamp=self.timestamp))
+            result.ecg_file = self.output.write_ecg(
+                self.output_prefix, self.timestamp, self.data_ecg, self.save_current_time,
+            )
             self.log(f'------ Save raw data in "{result.ecg_file}" ------\n\n')
 
         if self.data_rr.time:
-            # Saving the Raw data (time, hr, rr)
-            result.rr_file = Path(self.data_rr.save_raw_data(
-                f'{self.output_prefix}-rr', self.save_current_time,
-                self.settings['representation_type_value'], timestamp=self.timestamp))
+            result.rr_file = self.output.write_rr(
+                self.output_prefix, self.timestamp, self.data_rr, self.save_current_time,
+                self.settings['representation_type_value'] == 'sdNN',
+            )
             self.log(f'------ Save raw data in "{result.rr_file}" ------\n\n')
 
-        result.config_file = save_config(self.settings, self.output_prefix.parent, self.timestamp)
+        result.config_file = self.output.write_settings(self.output_prefix, self.timestamp, self.settings)
         self.log(f'------ Save config in "{result.config_file}" ------\n\n')
-
-
-def save_config(settings, directory, timestamp):
-    '''
-    Save the settings used for a session as a CSV file
-
-    Parameters:
-        settings (dict): settings of the session;
-        directory (Path): directory of the output files;
-        timestamp (str): timestamp shared by the session files.
-    '''
-
-    filename = Path(directory) / f'config-{timestamp}.csv'
-
-    pd.DataFrame([settings]).to_csv(filename, sep=',', header=True)
-
-    return filename

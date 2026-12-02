@@ -1,6 +1,7 @@
 """Tests for the Qt-free recording pipeline."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +19,10 @@ from lib.ble import (
     PMD_DATA,
 )
 from lib.Data import session_timestamp
+from lib.polar_packets import decode_heart_rate
 from lib.recording import RecordingSession
+from lib.recording_ports import DeviceStatus, HeartRateMeasurement
+from lib.wiring import create_recording_session
 
 ADDRESS = 'AA:BB:CC:DD:EE:FF'
 
@@ -92,22 +96,56 @@ def ecg_packet(samples, base_timestamp_ns=1_000_000_000):
     return data
 
 
-def parsing_session(tmp_path, **kwargs):
-    """Create a session that is only used to parse BLE packets."""
-    kwargs.setdefault('log', lambda _message: None)
+class MemorySensor:
+    def __init__(self, measurements=()):
+        self.measurements = measurements
+        self.opened = False
+        self.closed = False
 
-    return RecordingSession(ADDRESS, tmp_path / 'session', **kwargs)
+    @asynccontextmanager
+    async def stream(self, _address, *, on_heart_rate, on_ecg, log):
+        assert on_ecg is None
+        log('Fake sensor connected')
+        self.opened = True
+        try:
+            for measurement in self.measurements:
+                on_heart_rate(measurement)
+            yield DeviceStatus('H10', 'Polar', 100)
+        finally:
+            self.closed = True
+
+
+class MemoryOutput:
+    def prepare(self, _prefix):
+        pass
+
+    def write_rr(self, prefix, _timestamp, data, _save_current_time, _include_sdnn):
+        self.intervals = list(data.rr_values)
+        return prefix
+
+    def write_ecg(self, _prefix, _timestamp, _data, _save_current_time):
+        pytest.fail('No ECG is expected')
+
+    def write_settings(self, prefix, _timestamp, settings):
+        self.settings = dict(settings)
+        return prefix
+
+
+def memory_session(prefix, **kwargs):
+    kwargs.setdefault('log', lambda _message: None)
+    kwargs.setdefault('source', MemorySensor())
+    return RecordingSession(ADDRESS, prefix, output=MemoryOutput(), **kwargs)
 
 
 def build_session(monkeypatch, client, tmp_path, **kwargs):
     """Create a session wired to a fake client and a fast polling interval."""
-    monkeypatch.setattr(recording, 'BleakClient', lambda _address: client)
+    monkeypatch.setattr(ble, 'BleakClient', lambda _address: client)
     monkeypatch.setattr(recording, 'POLL_INTERVAL_SECONDS', 0.01)
 
     kwargs.setdefault('duration', 0.02)
     kwargs.setdefault('log', lambda _message: None)
 
-    return RecordingSession(ADDRESS, tmp_path / 'session', **kwargs)
+    return create_recording_session(ADDRESS, tmp_path / 'session', **kwargs)
 
 
 @pytest.mark.parametrize(('payload', 'heart_rate'), [
@@ -116,23 +154,17 @@ def build_session(monkeypatch, client, tmp_path, **kwargs):
     ('18 48 34 12 00 04', 72),
     ('1b 2c 01 34 12 00 04', 300),
 ])
-def test_parse_rr_respects_optional_fields(tmp_path, payload, heart_rate):
-    session = parsing_session(tmp_path)
-
-    session._handle_heart_rate(None, bytearray.fromhex(payload))
-
-    assert session.data_rr.hr_values == [heart_rate]
-    assert session.data_rr.rr_values == [1000.0]
+def test_parse_rr_respects_optional_fields(payload, heart_rate):
+    assert decode_heart_rate(bytes.fromhex(payload)) == HeartRateMeasurement(heart_rate, (1000.0,))
 
 
 def test_parse_rr_expands_beats_in_order_and_backdates_timestamps(tmp_path, monkeypatch):
     received_at = datetime(2025, 1, 1, 12, 0, 10)
     monkeypatch.setattr(recording, 'time', SimpleNamespace(time=received_at.timestamp))
-    session = parsing_session(tmp_path, save_current_time=True,
-                              settings={'representation_type': 1, 'rr_window': 10})
+    session = memory_session(tmp_path, save_current_time=True,
+                             settings={'representation_type': 1, 'rr_window': 10})
 
-    # RR ticks in oldest-to-newest order: 1024, 992, 960.
-    session._handle_heart_rate(None, bytearray.fromhex('10 3e 00 04 e0 03 c0 03'))
+    session._handle_heart_rate(HeartRateMeasurement(62, (1000.0, 968.75, 937.5)))
 
     assert session.data_rr.hr_values == [62, 62, 62]
     assert session.data_rr.rr_values == [1000.0, 968.75, 937.5]
@@ -145,15 +177,20 @@ def test_parse_rr_expands_beats_in_order_and_backdates_timestamps(tmp_path, monk
     assert session.data_rr.std == pytest.approx([0.0, 15.625, 25.515518])
 
 
-def test_parse_rr_averages_in_milliseconds(tmp_path):
-    session = parsing_session(tmp_path, settings={'average_rr': True})
+def test_workflow_records_and_writes_through_ports(tmp_path):
+    source = MemorySensor((HeartRateMeasurement(61, (1000.0, 968.75)),))
+    session = memory_session(tmp_path / 'not-written', source=source, settings={'average_rr': True})
+    session.on_started = session.request_stop
 
-    session._handle_heart_rate(None, bytearray.fromhex('10 3d 00 04 e0 03'))
+    result = asyncio.run(session.run())
 
-    assert len(session.data_rr.time) == 1
-    assert session.data_rr.hr_values == [61]
-    assert session.data_rr.rr_values == [984.375]
+    assert result.ok
+    assert result.rr_samples == 1
+    assert session.output.intervals == [984.375]
+    assert session.output.settings['average_rr'] is True
     assert session.data_rr.current_time == []
+    assert source.opened and source.closed
+    assert not result.output_prefix.exists()
 
 
 @pytest.mark.parametrize('payload', [
@@ -166,14 +203,8 @@ def test_parse_rr_averages_in_milliseconds(tmp_path):
     '10 48 00',               # No complete interval.
     '10 48 00 04 ff',         # Complete interval followed by a truncated one.
 ])
-def test_parse_rr_ignores_packets_without_valid_rr_data(tmp_path, payload):
-    session = parsing_session(tmp_path)
-
-    session._handle_heart_rate(None, bytearray.fromhex(payload))
-
-    assert session.data_rr.time == []
-    assert session.data_rr.hr_values == []
-    assert session.data_rr.rr_values == []
+def test_parse_rr_ignores_packets_without_valid_rr_data(payload):
+    assert decode_heart_rate(bytes.fromhex(payload)) is None
 
 
 def test_session_timestamp_is_windows_safe_and_keeps_microseconds():
@@ -247,12 +278,34 @@ def test_record_writes_ecg_csv(monkeypatch, tmp_path):
 
     assert result.ok, result.error
     assert client.writes == [(PMD_CONTROL, ble.ECG_WRITE)]
+    assert not client.notifications
+    assert not client.is_connected
     assert result.ecg_samples == len(samples)
 
     frame = pd.read_csv(result.ecg_file, index_col=0)
     assert list(frame.columns) == ['time', 'timestamp', 'ecg']
     assert list(frame['ecg']) == samples
     assert frame['time'].iloc[1] - frame['time'].iloc[0] == pytest.approx(1 / 130)
+
+
+def test_failed_rr_subscription_releases_ecg_and_saves_captured_samples(monkeypatch, tmp_path):
+    class FailingClient(FakeClient):
+        async def start_notify(self, uuid, callback):
+            if uuid == HEART_RATE:
+                raise RuntimeError('RR subscription failed')
+            await super().start_notify(uuid, callback)
+
+    client = FailingClient({PMD_DATA: [ecg_packet([10, -20])]})
+    session = build_session(monkeypatch, client, tmp_path, capture_ecg=True)
+
+    result = asyncio.run(session.run())
+
+    assert result.error == 'RR subscription failed'
+    assert not client.notifications
+    assert not client.is_connected
+    assert result.ecg_file.exists()
+    assert result.ecg_samples == 2
+    assert result.rr_file is None
 
 
 def test_save_current_time_adds_a_column(monkeypatch, tmp_path):
@@ -295,19 +348,16 @@ def test_request_stop_ends_the_recording(monkeypatch, tmp_path):
     assert result.rr_samples == 1
 
 
-def test_request_stop_before_run_skips_the_connection(monkeypatch, tmp_path):
-    def factory(_address):
-        raise AssertionError('the session must not connect after a stop request')
-
-    monkeypatch.setattr(recording, 'BleakClient', factory)
-
-    session = parsing_session(tmp_path)
+def test_request_stop_before_run_skips_the_connection(tmp_path):
+    source = MemorySensor()
+    session = memory_session(tmp_path, source=source)
     session.request_stop()
 
     result = asyncio.run(session.run())
 
     assert result.ok
     assert result.rr_file is None
+    assert not source.opened
 
 
 def test_save_failure_is_reported(monkeypatch, tmp_path):
@@ -317,7 +367,7 @@ def test_save_failure_is_reported(monkeypatch, tmp_path):
     def fail(*_args, **_kwargs):
         raise OSError('disk full')
 
-    monkeypatch.setattr(session.data_rr, 'save_raw_data', fail)
+    monkeypatch.setattr(session.output, 'write_rr', fail)
 
     result = asyncio.run(session.run())
 

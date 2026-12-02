@@ -115,6 +115,12 @@ Every sample file shares one timestamp per session and is written next to the ch
 *   **`config-<timestamp>.csv`:** Contains the settings used for the session, written next to the sample files.
 *   **`config.json`:** Contains the settings from the "Experiment settings" window.
 
+## Architecture
+
+The Typer CLI and Qt worker use the same recording workflow. Bluetooth and
+CSV export are replaceable adapters, so the workflow can be tested without a
+sensor or real files. See [ADR-001](docs/decisions/ADR-001-recording-ports.md).
+
 ## Contributing
 
 Contributions are welcome! If you have any ideas, suggestions, or bug reports, please open an issue or submit a pull request.

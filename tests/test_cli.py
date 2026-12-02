@@ -112,7 +112,7 @@ def stub_session(monkeypatch, tmp_path, error=None, with_samples=True):
 
     StubSession.outcome = outcome
     StubSession.instances = []
-    monkeypatch.setattr(cli, 'RecordingSession', StubSession)
+    monkeypatch.setattr(cli, 'create_recording_session', StubSession)
 
     return outcome
 

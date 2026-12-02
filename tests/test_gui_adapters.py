@@ -37,7 +37,7 @@ class StubSession:
 
 
 def test_data_collector_forwards_the_recording_result(monkeypatch):
-    monkeypatch.setattr(data_collector_module, 'RecordingSession', StubSession)
+    monkeypatch.setattr(data_collector_module, 'create_recording_session', StubSession)
     worker = data_collector_module.Data_collector('AA:BB', False, False, False, 'run',
                                                   {'representation_type': 0})
     received = []
@@ -50,7 +50,7 @@ def test_data_collector_forwards_the_recording_result(monkeypatch):
 
 
 def test_data_collector_only_forwards_plot_points_when_asked(monkeypatch):
-    monkeypatch.setattr(data_collector_module, 'RecordingSession', StubSession)
+    monkeypatch.setattr(data_collector_module, 'create_recording_session', StubSession)
 
     without_graph = data_collector_module.Data_collector('AA:BB', False, False, False, 'run',
                                                          {'representation_type': 0})
@@ -63,7 +63,7 @@ def test_data_collector_only_forwards_plot_points_when_asked(monkeypatch):
 
 
 def test_data_collector_stop_requests_the_session_to_stop(monkeypatch):
-    monkeypatch.setattr(data_collector_module, 'RecordingSession', StubSession)
+    monkeypatch.setattr(data_collector_module, 'create_recording_session', StubSession)
     worker = data_collector_module.Data_collector('AA:BB', False, False, False, 'run',
                                                   {'representation_type': 0})
 

@@ -2,7 +2,7 @@ import asyncio
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
-from lib.recording import RecordingSession
+from lib.wiring import create_recording_session
 
 
 class Data_collector(QThread):
@@ -36,7 +36,7 @@ class Data_collector(QThread):
 
         super().__init__()
 
-        self.session = RecordingSession(address,
+        self.session = create_recording_session(address,
                                         output_filename,
                                         capture_ecg=capture_ecg,
                                         save_current_time=save_current_time,

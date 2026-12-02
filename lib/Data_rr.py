@@ -1,6 +1,4 @@
-import pandas as pd
-
-from lib.Data import Data, session_timestamp
+from lib.Data import Data
 
 
 class Data_rr(Data):
@@ -19,33 +17,3 @@ class Data_rr(Data):
         self.state = [0]
         self.current_state = 0
         self.count_state = 0
-
-
-    def save_raw_data(self, filename=None, save_current_time=False, additional_var=None, timestamp=None):
-        '''
-        Save the all triples (time, hr, rr) received from the Polar H10.
-
-        Returns:
-            (str): path of the file written
-        '''
-
-        filename = filename + '-' + (timestamp or session_timestamp()) + '.csv'
-
-        data_columns = [self.time, self.hr_values, self.rr_values]
-        data_columns_names = ['time', 'heart rate', 'rr interval']
-
-        if save_current_time:
-            data_columns = [self.time, self.current_time, self.hr_values, self.rr_values]
-            data_columns_names = ['time', 'current_time', 'heart rate', 'rr interval']
-
-        if additional_var == 'sdNN':
-            data_columns.append(self.std)
-            data_columns_names.append('sdNN')
-
-        df = pd.DataFrame(data=data_columns)
-        df = df.T
-        df.columns = data_columns_names
-
-        df.to_csv(filename, sep=',', header=True)
-
-        return filename
