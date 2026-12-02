@@ -12,6 +12,7 @@ dependencies = [
     "pynput",
     "pyqt5",
     "scikit-learn",
+    "typer>=0.29.1",
 ]
 
 [dependency-groups]
