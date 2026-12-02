@@ -104,7 +104,7 @@ class Collect_window(QMainWindow):
         self.is_animation_running = True
 
         self.is_processing = True
-        self.tapping_is_processing = True
+        self.tapping_is_processing = False
 
         # Center the window on the screen
         self.center_window()
@@ -122,19 +122,18 @@ class Collect_window(QMainWindow):
         If the graph is being presented, the user will need to confirm to exit the screen
         '''
 
-        if not self.is_processing and ((self.tapping_flag and not self.tapping_is_processing) ^ (not self.tapping_flag)):
-                if self.display_graph:
-                    close = QMessageBox.question(self, "Quit?", "Are you sure want return?", QMessageBox.Yes | QMessageBox.No)
-
-                    if close == QMessageBox.No:
-                        event.ignore()
-                        return
-        else:
+        if self.is_processing or self.tapping_is_processing:
             QMessageBox.warning(self, "Error", "You need to stop the processing first.")
             event.ignore()
             return
 
-        self.close()
+        if self.display_graph:
+            close = QMessageBox.question(self, "Quit?", "Are you sure want return?", QMessageBox.Yes | QMessageBox.No)
+            if close == QMessageBox.No:
+                event.ignore()
+                return
+
+        event.accept()
         self.app_window.show()
 
 
@@ -157,8 +156,8 @@ class Collect_window(QMainWindow):
         # Emit the signal to stop the worker thread
         self.worker_thread.stop_signal.emit()
 
-        # Emit the signal to stop the tapping experiment
-        if self.tapping_flag:
+        # Emit the signal only if the tapping worker is running.
+        if self.tapping_is_processing:
             self.tapping_experiment_thread.stop_signal.emit()
 
         if self.display_graph:
@@ -323,6 +322,7 @@ class Collect_window(QMainWindow):
 
         # Start tapping thread
         if self.tapping_flag:
+            self.tapping_is_processing = True
             self.tapping_experiment_thread.start()
 
     

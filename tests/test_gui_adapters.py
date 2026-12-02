@@ -4,7 +4,11 @@ The adapters only translate signals, so the tests connect to the signals and
 call ``run()`` directly instead of starting a Qt event loop.
 """
 
+import importlib
+import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -116,3 +120,35 @@ def test_scan_uses_ten_seconds_and_emits_only_polar_devices(monkeypatch):
 
     assert received == [('Polar H10', 'AA:BB')]
     assert finished == [True]
+
+
+def test_close_is_blocked_only_while_tapping_is_running(monkeypatch):
+    pytest.importorskip('PyQt5.QtWidgets', exc_type=ImportError)
+    # Importing pynput would require a display server on headless Linux.
+    monkeypatch.setitem(sys.modules, 'lib.Tapping_thread', SimpleNamespace(Tapping_thread=Mock()))
+    module = importlib.import_module('lib.Collect_window')
+    window = SimpleNamespace(
+        display_graph=False, is_processing=True, tapping_flag=True, tapping_is_processing=False,
+        app_window=Mock(), stop_button=Mock(), tapping_experiment_thread=Mock(),
+    )
+    dialog = Mock()
+    monkeypatch.setattr(module, 'QMessageBox', dialog)
+
+    result = RecordingResult(output_prefix=Path('run'), timestamp='now', error='connection failed')
+    module.Collect_window.collection_finished(window, result)
+    event = Mock()
+    module.Collect_window.closeEvent(window, event)
+    event.accept.assert_called_once()
+    event.ignore.assert_not_called()
+
+    module.Collect_window.start_collecting_signal(window)
+    window.tapping_experiment_thread.start.assert_called_once()
+    event = Mock()
+    module.Collect_window.closeEvent(window, event)
+    event.ignore.assert_called_once()
+    event.accept.assert_not_called()
+
+    module.Collect_window.tapping_thread_finished(window)
+    event = Mock()
+    module.Collect_window.closeEvent(window, event)
+    event.accept.assert_called_once()
