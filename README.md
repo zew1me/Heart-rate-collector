@@ -97,7 +97,7 @@ uv run --locked python -m lib.cli status <identifier>
 uv run --locked python -m lib.cli record <identifier> --output recordings/session-01 --duration 60 --ecg
 ```
 
-*   `record` stops after `--duration` seconds, or when you press Ctrl+C. The data collected until then is always saved.
+*   `record` stops after `--duration` seconds. The first Ctrl+C requests a graceful stop and attempts to save the recorded data. A second Ctrl+C forces an abort and may discard unsaved samples.
 *   `--save-current-time` and `--average-rr` behave like the checkboxes of the GUI.
 *   Every command documents its options through `--help`, for example `uv run --locked python -m lib.cli record --help`.
 *   Plotting, the tapping experiment and the sdNN/decision-boundary settings remain GUI-only.
