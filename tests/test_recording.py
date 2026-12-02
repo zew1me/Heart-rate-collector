@@ -176,10 +176,11 @@ def test_parse_rr_ignores_packets_without_valid_rr_data(tmp_path, payload):
     assert session.data_rr.rr_values == []
 
 
-def test_session_timestamp_is_windows_safe_and_keeps_milliseconds():
-    moment = datetime(2026, 1, 2, 3, 4, 5, 678000)
+def test_session_timestamp_is_windows_safe_and_keeps_microseconds():
+    moment = datetime(2026, 1, 2, 3, 4, 5, 678901)
 
-    assert session_timestamp(moment) == '2026-01-02T03-04-05.678'
+    assert session_timestamp(moment) == '2026-01-02T03-04-05.678901'
+    assert session_timestamp(datetime(2026, 1, 2, 3, 4, 5, 678902)) != '2026-01-02T03-04-05.678901'
 
 
 def test_record_writes_rr_csv(monkeypatch, tmp_path):
