@@ -12,6 +12,7 @@ This repository contains the source code of a heart rate and ECG collector from 
 *   **Data Export:** Save the collected data in CSV format for further analysis.
 *   **Configuration:** A settings window allows to configure the experiment parameters, which are saved in a `config.json` file.
 *   **Cross-Platform:** Built with PyQt5, it should run on Windows, macOS, and Linux.
+*   **Command line interface:** A [Typer](https://typer.tiangolo.com/)-based CLI records the same data without the GUI, which is useful on headless machines and in scripts.
 
 ## Screenshots
 
@@ -80,6 +81,28 @@ Runtime and development dependencies are declared in `pyproject.toml` and resolv
 8.  Click "Start collecting" to begin data collection. A new window will appear showing the collection status and the real-time plot (if enabled).
 
 9.  Click "Stop" to stop the data collection.
+
+## Command line interface
+
+Data collection is also available without the GUI. The CLI does not import PyQt5, so it works on machines without a working Qt installation, and it is meant to be scripted:
+
+```bash
+# 1. Search for the sensor and note the identifier in the last column
+uv run --locked python -m lib.cli scan --timeout 10
+
+# 2. Read the model and the battery level of the sensor
+uv run --locked python -m lib.cli status <identifier>
+
+# 3. Record one minute of HR/RR (and ECG) into recordings/session-01
+uv run --locked python -m lib.cli record <identifier> --output recordings/session-01 --duration 60 --ecg
+```
+
+*   `record` stops after `--duration` seconds, or when you press Ctrl+C. The data collected until then is always saved.
+*   `--save-current-time` and `--average-rr` behave like the checkboxes of the GUI.
+*   Every command documents its options through `--help`, for example `uv run --locked python -m lib.cli record --help`.
+*   Plotting, the tapping experiment and the sdNN/decision-boundary settings remain GUI-only.
+
+The CLI writes the same files as the GUI, next to the `--output` prefix: `<output>-rr-<timestamp>.csv`, `<output>-ecg-<timestamp>.csv` with `--ecg`, and a `config-<timestamp>.csv` snapshot of the settings.
 
 ## Output Files
 
