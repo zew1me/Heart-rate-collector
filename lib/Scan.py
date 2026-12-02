@@ -2,7 +2,10 @@ import asyncio
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
-from lib.ble import SCAN_TIMEOUT_SECONDS, discover_devices
+from lib.ble import discover_devices
+
+# Match the CLI scan window that detected the H10 in the macOS smoke test.
+GUI_SCAN_TIMEOUT_SECONDS = 10.0
 
 
 class Scan(QThread):
@@ -17,7 +20,7 @@ class Scan(QThread):
     log_signal = pyqtSignal(str, str)
     finished_signal = pyqtSignal()
 
-    def __init__(self, timeout=SCAN_TIMEOUT_SECONDS):
+    def __init__(self, timeout=GUI_SCAN_TIMEOUT_SECONDS):
         '''
         Initialize the class variables
 

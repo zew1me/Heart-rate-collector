@@ -100,8 +100,9 @@ def test_check_status_emits_an_error(monkeypatch):
     assert received == [(1, 'device not found', '', '')]
 
 
-def test_scan_emits_only_polar_devices(monkeypatch):
-    async def fake_discover(_timeout):
+def test_scan_uses_ten_seconds_and_emits_only_polar_devices(monkeypatch):
+    async def fake_discover(timeout):
+        assert timeout == 10.0
         return [DiscoveredDevice('Polar H10', 'AA:BB'), DiscoveredDevice('Headphones', 'CC:DD')]
 
     monkeypatch.setattr(scan_module, 'discover_devices', fake_discover)
