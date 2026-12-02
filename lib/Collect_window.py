@@ -1,11 +1,10 @@
-import datetime
-
 from PyQt5.QtWidgets import QMainWindow, QVBoxLayout, QWidget, QPushButton, QLabel, QMessageBox, QDesktopWidget, QHBoxLayout
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 
+from lib.Data import session_timestamp
 from lib.Data_collector import Data_collector
 from lib.Tapping_thread import Tapping_thread
 
@@ -236,9 +235,7 @@ class Collect_window(QMainWindow):
 
             plt.scatter(x_state, y_state, color='red', marker='X', s=100)
 
-        current_time = datetime.datetime.now()
-
-        filename = self.output_filename + '-graph-' + str(current_time) + '.svg'
+        filename = self.output_filename + '-graph-' + session_timestamp() + '.svg'
         plt.savefig(filename)
 
         QMessageBox.about(self, "Image saved", f"Image save as \"{filename}\".")

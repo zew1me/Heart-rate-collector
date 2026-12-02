@@ -5,6 +5,8 @@ import pandas as pd
 from pynput.keyboard import Key, Listener, KeyCode, Controller
 from PyQt5.QtCore import QThread, pyqtSignal
 
+from lib.Data import session_timestamp
+
 
 class Tapping_thread(QThread):
     '''
@@ -88,9 +90,7 @@ class Tapping_thread(QThread):
         Save the timestamps when the \'B\' key was pressed.
         '''
 
-        current_time = datetime.datetime.now()
-
-        filename = self.output_filename + '-tapping-' + str(current_time) + '.csv'
+        filename = self.output_filename + '-tapping-' + session_timestamp() + '.csv'
 
         print (f'------ Save tapping in \"{filename}\" ------\n\n')
 

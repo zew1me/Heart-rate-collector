@@ -1,6 +1,6 @@
 import pandas as pd
 
-from lib.Data import Data
+from lib.Data import Data, session_timestamp
 
 
 class Data_ecg(Data):
@@ -16,14 +16,15 @@ class Data_ecg(Data):
         self.current_time = []
 
 
-    def save_raw_data(self, filename=None, save_current_time=False):
+    def save_raw_data(self, filename=None, save_current_time=False, timestamp=None):
         '''
         Save the all triples (time, timestamp, ECG) received from the Polar H10.
+
+        Returns:
+            (str): path of the file written
         '''
 
-        filename = filename + '-' + self.get_time() + '.csv'
-
-        print (f'------ Save raw data in \"{filename}\" ------\n\n')
+        filename = filename + '-' + (timestamp or session_timestamp()) + '.csv'
 
         if not save_current_time:
             df = pd.DataFrame(data={'time': self.time,
@@ -38,3 +39,5 @@ class Data_ecg(Data):
             })
 
         df.to_csv(filename, sep=',', header=True)
+
+        return filename
