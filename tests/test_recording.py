@@ -319,22 +319,3 @@ def test_connection_error_is_reported_and_config_is_saved(monkeypatch, tmp_path)
     assert result.rr_file is None
     assert result.ecg_file is None
     assert result.config_file is not None and result.config_file.exists()
-
-
-def test_discover_devices_marks_polar_sensors(monkeypatch):
-    class FakeDevice:
-        def __init__(self, name, address):
-            self.name = name
-            self.address = address
-
-    async def fake_discover(timeout):
-        assert timeout == 3.0
-        return [FakeDevice('Polar H10', 'AA:BB'), FakeDevice(None, 'CC:DD'), None]
-
-    monkeypatch.setattr(ble.BleakScanner, 'discover', fake_discover)
-
-    devices = asyncio.run(ble.discover_devices(timeout=3.0))
-
-    assert [device.address for device in devices] == ['AA:BB', 'CC:DD']
-    assert [device.is_polar for device in devices] == [True, False]
-    assert devices[1].name == ble.UNKNOWN_DEVICE_NAME

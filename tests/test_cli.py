@@ -81,6 +81,26 @@ def test_status_reports_connection_errors(monkeypatch):
     assert 'Error: device not found' in result.output
 
 
+class StubSession:
+    """Stand-in for lib.recording.RecordingSession."""
+
+    instances = []
+    outcome = None
+
+    def __init__(self, address, output, **kwargs):
+        self.address = address
+        self.output = output
+        self.kwargs = kwargs
+        self.stop_requested = False
+        StubSession.instances.append(self)
+
+    def request_stop(self):
+        self.stop_requested = True
+
+    async def run(self):
+        return StubSession.outcome
+
+
 def stub_session(monkeypatch, tmp_path, error=None, with_samples=True):
     """Replace the recording session with one that saves a single fake file."""
     outcome = RecordingResult(output_prefix=tmp_path / 'run',
@@ -90,18 +110,8 @@ def stub_session(monkeypatch, tmp_path, error=None, with_samples=True):
                               rr_samples=42 if with_samples else 0,
                               error=error)
 
-    class StubSession:
-        def __init__(self, address, output, **_kwargs):
-            self.address = address
-            self.output = output
-            self.stop_requested = False
-
-        def request_stop(self):
-            self.stop_requested = True
-
-        async def run(self):
-            return outcome
-
+    StubSession.outcome = outcome
+    StubSession.instances = []
     monkeypatch.setattr(cli, 'RecordingSession', StubSession)
 
     return outcome
@@ -116,6 +126,30 @@ def test_record_reports_the_saved_files(monkeypatch, tmp_path):
     assert f'Saved {outcome.rr_file}' in result.output
     assert f'Saved {outcome.config_file}' in result.output
     assert 'Collected 42 RR samples and 0 ECG samples.' in result.output
+
+
+def test_record_wires_the_options_to_the_session(monkeypatch, tmp_path):
+    stub_session(monkeypatch, tmp_path)
+
+    result = runner.invoke(cli.app, ['record', 'AA:BB', '--output', str(tmp_path / 'run'),
+                                     '--ecg', '--save-current-time', '--average-rr'])
+
+    assert result.exit_code == 0
+    session = StubSession.instances[-1]
+    assert session.address == 'AA:BB'
+    assert session.output == tmp_path / 'run'
+    assert session.kwargs['capture_ecg'] is True
+    assert session.kwargs['save_current_time'] is True
+    assert session.kwargs['settings'] == {'average_rr': True}
+    assert session.kwargs['duration'] is None
+
+
+def test_record_passes_the_duration_to_the_session(monkeypatch, tmp_path):
+    stub_session(monkeypatch, tmp_path)
+
+    runner.invoke(cli.app, ['record', 'AA:BB', '--duration', '90'])
+
+    assert StubSession.instances[-1].kwargs['duration'] == 90.0
 
 
 def test_record_lists_the_settings_snapshot_without_samples(monkeypatch, tmp_path):
