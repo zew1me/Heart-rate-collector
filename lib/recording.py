@@ -290,9 +290,13 @@ class RecordingSession:
         sampling_interval_s = 1.0 / SAMPLING_RATE_HZ
         sampling_interval_delta = datetime.timedelta(seconds=sampling_interval_s)
 
+        last_sample_index = len(measurement.samples) - 1
         for sample_index, ecg in enumerate(measurement.samples):
             self.data_ecg.time.append(t + (sample_index * sampling_interval_s))
-            self.data_ecg.timestamp.append(measurement.timestamp_ns + (sample_index * sampling_interval_ns))
+            # The Polar frame timestamp belongs to its last sample. Round only
+            # the offset so the full sensor timestamp never passes through a float.
+            offset_ns = round((last_sample_index - sample_index) * sampling_interval_ns)
+            self.data_ecg.timestamp.append(measurement.timestamp_ns - offset_ns)
             self.data_ecg.ecg.append(ecg)
 
             if self.save_current_time:

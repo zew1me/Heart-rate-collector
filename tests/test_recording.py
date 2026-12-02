@@ -274,9 +274,13 @@ def test_average_rr_stores_one_sample_per_packet(monkeypatch, tmp_path):
     assert list(pd.read_csv(result.rr_file, index_col=0)['rr interval']) == pytest.approx([950], rel=0.01)
 
 
-def test_record_writes_ecg_csv(monkeypatch, tmp_path):
-    samples = [10, -20, 30, 40]
-    packets = {PMD_DATA: [ecg_packet(samples)], HEART_RATE: [heart_rate_packet(60, [900])]}
+@pytest.mark.parametrize(('samples', 'offsets_ns'), [
+    ([10], [0]),
+    ([10, -20, 30, 40], [23_076_923, 15_384_615, 7_692_308, 0]),
+])
+def test_record_writes_ecg_csv(monkeypatch, tmp_path, samples, offsets_ns):
+    frame_timestamp_ns = 800_000_000_000_000_001
+    packets = {PMD_DATA: [ecg_packet(samples, frame_timestamp_ns)], HEART_RATE: [heart_rate_packet(60, [900])]}
     client = FakeClient(packets)
     session = build_session(monkeypatch, client, tmp_path, capture_ecg=True)
 
@@ -291,7 +295,8 @@ def test_record_writes_ecg_csv(monkeypatch, tmp_path):
     frame = pd.read_csv(result.ecg_file, index_col=0)
     assert list(frame.columns) == ['time', 'timestamp', 'ecg']
     assert list(frame['ecg']) == samples
-    assert frame['time'].iloc[1] - frame['time'].iloc[0] == pytest.approx(1 / 130)
+    assert list(frame['timestamp']) == [frame_timestamp_ns - offset for offset in offsets_ns]
+    assert list(frame['time']) == pytest.approx([index / 130 for index in range(len(samples))])
 
 
 def test_failed_rr_subscription_releases_ecg_and_saves_captured_samples(monkeypatch, tmp_path):
