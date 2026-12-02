@@ -8,13 +8,14 @@ def session_timestamp(moment=None):
     '''
     Timestamp used in the output file names.
 
-    It is sortable and valid on every supported platform: Windows does not
-    accept ':' in a file name.
+    It is sortable, valid on every supported platform (Windows does not accept
+    ':' in a file name) and keeps milliseconds, so that two sessions started in
+    the same second do not overwrite each other's files.
     '''
 
     moment = moment or datetime.datetime.now()
 
-    return moment.isoformat(timespec='seconds').replace(':', '-')
+    return moment.isoformat(timespec='milliseconds').replace(':', '-')
 
 
 class Data:

@@ -17,6 +17,7 @@ from lib.ble import (
     PMD_CONTROL,
     PMD_DATA,
 )
+from lib.Data import session_timestamp
 from lib.recording import RecordingSession
 
 ADDRESS = 'AA:BB:CC:DD:EE:FF'
@@ -173,6 +174,12 @@ def test_parse_rr_ignores_packets_without_valid_rr_data(tmp_path, payload):
     assert session.data_rr.time == []
     assert session.data_rr.hr_values == []
     assert session.data_rr.rr_values == []
+
+
+def test_session_timestamp_is_windows_safe_and_keeps_milliseconds():
+    moment = datetime(2026, 1, 2, 3, 4, 5, 678000)
+
+    assert session_timestamp(moment) == '2026-01-02T03-04-05.678'
 
 
 def test_record_writes_rr_csv(monkeypatch, tmp_path):
