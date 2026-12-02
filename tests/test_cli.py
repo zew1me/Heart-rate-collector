@@ -81,13 +81,13 @@ def test_status_reports_connection_errors(monkeypatch):
     assert 'Error: device not found' in result.output
 
 
-def stub_session(monkeypatch, tmp_path, error=None):
+def stub_session(monkeypatch, tmp_path, error=None, with_samples=True):
     """Replace the recording session with one that saves a single fake file."""
     outcome = RecordingResult(output_prefix=tmp_path / 'run',
-                              timestamp='2026-01-01T00-00-00',
-                              rr_file=tmp_path / 'run-rr-2026-01-01T00-00-00.csv',
-                              config_file=tmp_path / 'config-2026-01-01T00-00-00.csv',
-                              rr_samples=42,
+                              timestamp='2026-01-01T00-00-00.000',
+                              rr_file=tmp_path / 'run-rr-2026-01-01T00-00-00.000.csv' if with_samples else None,
+                              config_file=tmp_path / 'config-2026-01-01T00-00-00.000.csv',
+                              rr_samples=42 if with_samples else 0,
                               error=error)
 
     class StubSession:
@@ -116,6 +116,17 @@ def test_record_reports_the_saved_files(monkeypatch, tmp_path):
     assert f'Saved {outcome.rr_file}' in result.output
     assert f'Saved {outcome.config_file}' in result.output
     assert 'Collected 42 RR samples and 0 ECG samples.' in result.output
+
+
+def test_record_lists_the_settings_snapshot_without_samples(monkeypatch, tmp_path):
+    outcome = stub_session(monkeypatch, tmp_path, with_samples=False)
+
+    result = runner.invoke(cli.app, ['record', 'AA:BB', '--output', str(tmp_path / 'run')])
+
+    assert result.exit_code == 0
+    assert 'No samples were recorded.' in result.output
+    assert f'Saved {outcome.config_file}' in result.output
+    assert 'Collected' not in result.output
 
 
 def test_record_returns_an_error_exit_code(monkeypatch, tmp_path):

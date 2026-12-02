@@ -106,11 +106,12 @@ def record(device: str = typer.Argument(..., metavar='DEVICE',
 
     if result.rr_file is None and result.ecg_file is None:
         typer.echo('No samples were recorded.', err=True)
-    else:
-        for path in (result.rr_file, result.ecg_file, result.config_file):
-            if path is not None:
-                typer.echo(f'Saved {path}')
 
+    for path in (result.rr_file, result.ecg_file, result.config_file):
+        if path is not None:
+            typer.echo(f'Saved {path}')
+
+    if result.rr_samples or result.ecg_samples:
         typer.echo(f'Collected {result.rr_samples} RR samples and {result.ecg_samples} ECG samples.')
 
     if not result.ok:
