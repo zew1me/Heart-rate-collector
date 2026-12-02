@@ -1,7 +1,9 @@
 """Tests for the Qt-free recording pipeline."""
 
 import asyncio
+from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -36,6 +38,7 @@ class FakeClient:
         self.writes = []
 
     async def __aenter__(self):
+        self.opened = True
         if not self.is_connected:
             raise RuntimeError('could not connect to the device')
         return self
@@ -64,11 +67,15 @@ class FakeClient:
         self.is_connected = False
 
 
-def heart_rate_packet(hr, rr_intervals):
-    """Build a BLE Heart Rate Measurement packet with RR intervals in ms."""
+def heart_rate_packet(hr, rr_intervals_ms):
+    """Build a BLE Heart Rate Measurement packet with RR intervals in ms.
+
+    The Bluetooth specification encodes RR intervals in 1/1024 second units, so
+    the values are converted back into that unit here.
+    """
     data = bytearray([0b00010000, hr])
-    for rr in rr_intervals:
-        data += int(rr).to_bytes(2, 'little')
+    for rr in rr_intervals_ms:
+        data += round(rr * 1024 / 1000).to_bytes(2, 'little')
 
     return data
 
@@ -84,6 +91,13 @@ def ecg_packet(samples, base_timestamp_ns=1_000_000_000):
     return data
 
 
+def parsing_session(tmp_path, **kwargs):
+    """Create a session that is only used to parse BLE packets."""
+    kwargs.setdefault('log', lambda _message: None)
+
+    return RecordingSession(ADDRESS, tmp_path / 'session', **kwargs)
+
+
 def build_session(monkeypatch, client, tmp_path, **kwargs):
     """Create a session wired to a fake client and a fast polling interval."""
     monkeypatch.setattr(recording, 'BleakClient', lambda _address: client)
@@ -93,6 +107,72 @@ def build_session(monkeypatch, client, tmp_path, **kwargs):
     kwargs.setdefault('log', lambda _message: None)
 
     return RecordingSession(ADDRESS, tmp_path / 'session', **kwargs)
+
+
+@pytest.mark.parametrize(('payload', 'heart_rate'), [
+    ('10 48 00 04', 72),
+    ('11 2c 01 00 04', 300),
+    ('18 48 34 12 00 04', 72),
+    ('1b 2c 01 34 12 00 04', 300),
+])
+def test_parse_rr_respects_optional_fields(tmp_path, payload, heart_rate):
+    session = parsing_session(tmp_path)
+
+    session._handle_heart_rate(None, bytearray.fromhex(payload))
+
+    assert session.data_rr.hr_values == [heart_rate]
+    assert session.data_rr.rr_values == [1000.0]
+
+
+def test_parse_rr_expands_beats_in_order_and_backdates_timestamps(tmp_path, monkeypatch):
+    received_at = datetime(2025, 1, 1, 12, 0, 10)
+    monkeypatch.setattr(recording, 'time', SimpleNamespace(time=received_at.timestamp))
+    session = parsing_session(tmp_path, save_current_time=True,
+                              settings={'representation_type': 1, 'rr_window': 10})
+
+    # RR ticks in oldest-to-newest order: 1024, 992, 960.
+    session._handle_heart_rate(None, bytearray.fromhex('10 3e 00 04 e0 03 c0 03'))
+
+    assert session.data_rr.hr_values == [62, 62, 62]
+    assert session.data_rr.rr_values == [1000.0, 968.75, 937.5]
+    assert session.data_rr.time == pytest.approx([-1.90625, -0.9375, 0.0])
+    assert session.data_rr.current_time == [
+        (received_at - timedelta(seconds=1.90625)).time(),
+        (received_at - timedelta(seconds=0.9375)).time(),
+        received_at.time(),
+    ]
+    assert session.data_rr.std == pytest.approx([0.0, 15.625, 25.515518])
+
+
+def test_parse_rr_averages_in_milliseconds(tmp_path):
+    session = parsing_session(tmp_path, settings={'average_rr': True})
+
+    session._handle_heart_rate(None, bytearray.fromhex('10 3d 00 04 e0 03'))
+
+    assert len(session.data_rr.time) == 1
+    assert session.data_rr.hr_values == [61]
+    assert session.data_rr.rr_values == [984.375]
+    assert session.data_rr.current_time == []
+
+
+@pytest.mark.parametrize('payload', [
+    '',                       # No flags.
+    '00 48',                  # Heart rate only; no RR flag.
+    '08 48 34 12',            # Energy expended but no RR flag.
+    '11 2c',                  # Truncated UINT16 heart rate.
+    '18 48 34',               # Truncated energy expended.
+    '10 48',                  # RR flag without an interval.
+    '10 48 00',               # No complete interval.
+    '10 48 00 04 ff',         # Complete interval followed by a truncated one.
+])
+def test_parse_rr_ignores_packets_without_valid_rr_data(tmp_path, payload):
+    session = parsing_session(tmp_path)
+
+    session._handle_heart_rate(None, bytearray.fromhex(payload))
+
+    assert session.data_rr.time == []
+    assert session.data_rr.hr_values == []
+    assert session.data_rr.rr_values == []
 
 
 def test_record_writes_rr_csv(monkeypatch, tmp_path):
@@ -112,7 +192,7 @@ def test_record_writes_rr_csv(monkeypatch, tmp_path):
     frame = pd.read_csv(result.rr_file, index_col=0)
     assert list(frame.columns) == ['time', 'heart rate', 'rr interval']
     assert list(frame['heart rate']) == [70, 71, 71]
-    assert list(frame['rr interval']) == [900, 850, 860]
+    assert list(frame['rr interval']) == pytest.approx([900, 850, 860], rel=0.01)
 
 
 def test_rr_csv_header_is_unchanged(monkeypatch, tmp_path):
@@ -146,7 +226,7 @@ def test_average_rr_stores_one_sample_per_packet(monkeypatch, tmp_path):
     result = asyncio.run(session.run())
 
     assert result.rr_samples == 1
-    assert list(pd.read_csv(result.rr_file, index_col=0)['rr interval']) == [950]
+    assert list(pd.read_csv(result.rr_file, index_col=0)['rr interval']) == pytest.approx([950], rel=0.01)
 
 
 def test_record_writes_ecg_csv(monkeypatch, tmp_path):
