@@ -30,6 +30,18 @@ def test_scan_lists_devices_and_marks_polar(monkeypatch):
     assert 'CC:DD' in result.output
 
 
+def test_scan_reports_discovery_errors(monkeypatch):
+    async def fake_discover(**_kwargs):
+        raise RuntimeError('Bluetooth is turned off')
+
+    monkeypatch.setattr(cli, 'discover_devices', fake_discover)
+
+    result = runner.invoke(cli.app, ['scan'])
+
+    assert result.exit_code == 1
+    assert 'Error: Bluetooth is turned off' in result.output
+
+
 def test_scan_without_polar_devices_fails(monkeypatch):
     async def fake_discover(**_kwargs):
         return [DiscoveredDevice('Headphones', 'CC:DD')]

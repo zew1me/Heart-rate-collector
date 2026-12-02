@@ -28,7 +28,11 @@ def scan(timeout: float = typer.Option(5.0, '--timeout', '-t', min=1.0,
     other commands expect.
     '''
 
-    devices = asyncio.run(discover_devices(timeout=timeout))
+    try:
+        devices = asyncio.run(discover_devices(timeout=timeout))
+    except Exception as error:
+        typer.echo(f'Error: {describe_error(error)}', err=True)
+        raise typer.Exit(code=1)
 
     if not devices:
         typer.echo('No BLE devices found. Check that Bluetooth is enabled.')
