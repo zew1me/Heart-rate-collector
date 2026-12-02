@@ -106,13 +106,13 @@ The CLI writes the same files as the GUI, next to the `--output` prefix: `<outpu
 
 ## Output Files
 
-The application generates the following output files in the root directory:
+Every sample file shares one timestamp per session and is written next to the chosen output name: in the working directory for the GUI, and next to the `--output` prefix for the command line interface.
 
 *   **`<output_filename>-rr-<timestamp>.csv`:** Contains heart rate (bpm) and RR intervals (milliseconds). RR intervals are converted from Bluetooth's 1/1024-second units before averaging, sdNN calculation, or export.
 *   **`<output_filename>-ecg-<timestamp>.csv`:** Contains the collected ECG data (if the "Collect ECG" option was enabled).
 *   **`<output_filename>-tapping-<timestamp>.csv`:** Contains the timestamps of the key presses during the tapping experiment (if enabled).
 *   **`<output_filename>-graph-<timestamp>.svg`:** Contains a saved image of the plot at the end of the collection (if "Display graph" was enabled).
-*   **`config-<timestamp>.csv`:** Contains the configuration used for the experiment.
+*   **`config-<timestamp>.csv`:** Contains the settings used for the session, written next to the sample files.
 *   **`config.json`:** Contains the settings from the "Experiment settings" window.
 
 ## Contributing
