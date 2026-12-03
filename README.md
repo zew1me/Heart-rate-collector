@@ -12,6 +12,7 @@ This repository contains the source code of a heart rate and ECG collector from 
 *   **Data Export:** Save the collected data in CSV format for further analysis.
 *   **Configuration:** A settings window allows to configure the experiment parameters, which are saved in a `config.json` file.
 *   **Cross-Platform:** Built with PyQt5, it should run on Windows, macOS, and Linux.
+*   **Command line interface:** A [Typer](https://typer.tiangolo.com/)-based CLI records the same data without the GUI, which is useful on headless machines and in scripts.
 
 ## Screenshots
 
@@ -81,16 +82,44 @@ Runtime and development dependencies are declared in `pyproject.toml` and resolv
 
 9.  Click "Stop" to stop the data collection.
 
+## Command line interface
+
+Data collection is also available without the GUI. The CLI does not import PyQt5, so it works on machines without a working Qt installation, and it is meant to be scripted:
+
+```bash
+# 1. Search for the sensor and note the identifier in the last column
+uv run --locked python -m lib.cli scan --timeout 10
+
+# 2. Read the model and the battery level of the sensor
+uv run --locked python -m lib.cli status <identifier>
+
+# 3. Record one minute of HR/RR (and ECG) into recordings/session-01
+uv run --locked python -m lib.cli record <identifier> --output recordings/session-01 --duration 60 --ecg
+```
+
+*   `record` stops after `--duration` seconds. The first Ctrl+C requests a graceful stop and attempts to save the recorded data. A second Ctrl+C forces an abort and may discard unsaved samples.
+*   `--save-current-time` and `--average-rr` behave like the checkboxes of the GUI.
+*   Every command documents its options through `--help`, for example `uv run --locked python -m lib.cli record --help`.
+*   Plotting, the tapping experiment and the sdNN/decision-boundary settings remain GUI-only.
+
+The CLI writes the same files as the GUI, next to the `--output` prefix: `<output>-rr-<timestamp>.csv`, `<output>-ecg-<timestamp>.csv` with `--ecg`, and a `config-<timestamp>.csv` snapshot of the settings.
+
 ## Output Files
 
-The application generates the following output files in the root directory:
+Every sample file shares one timestamp per session and is written next to the chosen output name: in the working directory for the GUI, and next to the `--output` prefix for the command line interface.
 
 *   **`<output_filename>-rr-<timestamp>.csv`:** Contains heart rate (bpm) and RR intervals (milliseconds). RR intervals are converted from Bluetooth's 1/1024-second units before averaging, sdNN calculation, or export.
 *   **`<output_filename>-ecg-<timestamp>.csv`:** Contains the collected ECG data (if the "Collect ECG" option was enabled).
 *   **`<output_filename>-tapping-<timestamp>.csv`:** Contains the timestamps of the key presses during the tapping experiment (if enabled).
 *   **`<output_filename>-graph-<timestamp>.svg`:** Contains a saved image of the plot at the end of the collection (if "Display graph" was enabled).
-*   **`config-<timestamp>.csv`:** Contains the configuration used for the experiment.
+*   **`config-<timestamp>.csv`:** Contains the settings used for the session, written next to the sample files.
 *   **`config.json`:** Contains the settings from the "Experiment settings" window.
+
+## Architecture
+
+The Typer CLI and Qt worker use the same recording workflow. Bluetooth and
+CSV export are replaceable adapters, so the workflow can be tested without a
+sensor or real files. See [ADR-001](docs/decisions/ADR-001-recording-ports.md).
 
 ## Contributing
 

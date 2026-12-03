@@ -1,11 +1,10 @@
-import datetime
-
 from PyQt5.QtWidgets import QMainWindow, QVBoxLayout, QWidget, QPushButton, QLabel, QMessageBox, QDesktopWidget, QHBoxLayout
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 
+from lib.Data import session_timestamp
 from lib.Data_collector import Data_collector
 from lib.Tapping_thread import Tapping_thread
 
@@ -105,7 +104,7 @@ class Collect_window(QMainWindow):
         self.is_animation_running = True
 
         self.is_processing = True
-        self.tapping_is_processing = True
+        self.tapping_is_processing = False
 
         # Center the window on the screen
         self.center_window()
@@ -123,19 +122,18 @@ class Collect_window(QMainWindow):
         If the graph is being presented, the user will need to confirm to exit the screen
         '''
 
-        if not self.is_processing and ((self.tapping_flag and not self.tapping_is_processing) ^ (not self.tapping_flag)):
-                if self.display_graph:
-                    close = QMessageBox.question(self, "Quit?", "Are you sure want return?", QMessageBox.Yes | QMessageBox.No)
-
-                    if close == QMessageBox.No:
-                        event.ignore()
-                        return
-        else:
+        if self.is_processing or self.tapping_is_processing:
             QMessageBox.warning(self, "Error", "You need to stop the processing first.")
             event.ignore()
             return
 
-        self.close()
+        if self.display_graph:
+            close = QMessageBox.question(self, "Quit?", "Are you sure want return?", QMessageBox.Yes | QMessageBox.No)
+            if close == QMessageBox.No:
+                event.ignore()
+                return
+
+        event.accept()
         self.app_window.show()
 
 
@@ -158,8 +156,8 @@ class Collect_window(QMainWindow):
         # Emit the signal to stop the worker thread
         self.worker_thread.stop_signal.emit()
 
-        # Emit the signal to stop the tapping experiment
-        if self.tapping_flag:
+        # Emit the signal only if the tapping worker is running.
+        if self.tapping_is_processing:
             self.tapping_experiment_thread.stop_signal.emit()
 
         if self.display_graph:
@@ -236,9 +234,7 @@ class Collect_window(QMainWindow):
 
             plt.scatter(x_state, y_state, color='red', marker='X', s=100)
 
-        current_time = datetime.datetime.now()
-
-        filename = self.output_filename + '-graph-' + str(current_time) + '.svg'
+        filename = self.output_filename + '-graph-' + session_timestamp() + '.svg'
         plt.savefig(filename)
 
         QMessageBox.about(self, "Image saved", f"Image save as \"{filename}\".")
@@ -290,15 +286,28 @@ class Collect_window(QMainWindow):
         self.state.append(state)
 
 
-    def collection_finished(self):
+    def collection_finished(self, result=None):
         '''
         This function are called when the WorkerThread are finished
+
+        Parameters:
+            result (RecordingResult): outcome of the recording, when available
         '''
 
         self.is_processing = False
 
         if self.display_graph:
             self.save_button.setEnabled(True)
+
+        if result is not None and not result.ok:
+            written = [str(path) for path in (result.rr_file, result.ecg_file, result.config_file)
+                       if path is not None]
+            detail = ('The following files were written:\n' + '\n'.join(written)
+                      if written else 'No output file could be written.')
+
+            QMessageBox.warning(self, "Process incomplete",
+                                f'The recording stopped with an error:\n{result.error}\n\n{detail}')
+            return
 
         QMessageBox.about(self, "Process complete", "The processing is complete. All data are saved in .csv files.")
         return
@@ -313,6 +322,7 @@ class Collect_window(QMainWindow):
 
         # Start tapping thread
         if self.tapping_flag:
+            self.tapping_is_processing = True
             self.tapping_experiment_thread.start()
 
     
