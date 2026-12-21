@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 
 from lib import cli
 from lib.ble import DeviceStatus, DiscoveredDevice
-from lib.recording import RecordingResult
+from lib.recording import DEFAULT_FLUSH_INTERVAL_SECONDS, RecordingResult
 
 runner = CliRunner()
 
@@ -106,7 +106,7 @@ def stub_session(monkeypatch, tmp_path, error=None, with_samples=True):
     outcome = RecordingResult(output_prefix=tmp_path / 'run',
                               timestamp='2026-01-01T00-00-00.000',
                               rr_file=tmp_path / 'run-rr-2026-01-01T00-00-00.000.csv' if with_samples else None,
-                              config_file=tmp_path / 'config-2026-01-01T00-00-00.000.csv',
+                              config_file=tmp_path / 'run-config-2026-01-01T00-00-00.000.json',
                               rr_samples=42 if with_samples else 0,
                               error=error)
 
@@ -150,6 +150,25 @@ def test_record_passes_the_duration_to_the_session(monkeypatch, tmp_path):
     runner.invoke(cli.app, ['record', 'AA:BB', '--duration', '90'])
 
     assert StubSession.instances[-1].kwargs['duration'] == 90.0
+
+
+def test_record_passes_the_flush_interval_to_the_session(monkeypatch, tmp_path):
+    stub_session(monkeypatch, tmp_path)
+
+    runner.invoke(cli.app, ['record', 'AA:BB'])
+    assert StubSession.instances[-1].kwargs['flush_interval'] == DEFAULT_FLUSH_INTERVAL_SECONDS
+
+    runner.invoke(cli.app, ['record', 'AA:BB', '--flush-interval', '10'])
+    assert StubSession.instances[-1].kwargs['flush_interval'] == 10.0
+
+
+def test_record_rejects_invalid_flush_interval(monkeypatch, tmp_path):
+    stub_session(monkeypatch, tmp_path)
+
+    for value in ('-1', 'nan', 'inf'):
+        result = runner.invoke(cli.app, ['record', 'AA:BB', f'--flush-interval={value}'])
+        assert result.exit_code == 2
+        assert not StubSession.instances
 
 
 def test_record_lists_the_settings_snapshot_without_samples(monkeypatch, tmp_path):

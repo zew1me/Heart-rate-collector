@@ -98,11 +98,12 @@ uv run --locked python -m lib.cli record <identifier> --output recordings/sessio
 ```
 
 *   `record` stops after `--duration` seconds. The first Ctrl+C requests a graceful stop and attempts to save the recorded data. A second Ctrl+C forces an abort and may discard unsaved samples.
+*   `--flush-interval` sets the time between writes to disk (default: 5 seconds; `0` writes on each poll, about four times a second).
 *   `--save-current-time` and `--average-rr` behave like the checkboxes of the GUI.
 *   Every command documents its options through `--help`, for example `uv run --locked python -m lib.cli record --help`.
 *   Plotting, the tapping experiment and the sdNN/decision-boundary settings remain GUI-only.
 
-The CLI writes the same files as the GUI, next to the `--output` prefix: `<output>-rr-<timestamp>.csv`, `<output>-ecg-<timestamp>.csv` with `--ecg`, and a `config-<timestamp>.csv` snapshot of the settings.
+The CLI and GUI create the sample files and settings snapshot before connecting. Both append and sync new rows while recording and try to flush any remaining samples on stop or disconnect. After an abrupt process exit, completed flushes remain readable; an interrupted write may leave a partial final row.
 
 ## Output Files
 
@@ -112,14 +113,17 @@ Every sample file shares one timestamp per session and is written next to the ch
 *   **`<output_filename>-ecg-<timestamp>.csv`:** Contains the collected ECG data (if the "Collect ECG" option was enabled).
 *   **`<output_filename>-tapping-<timestamp>.csv`:** Contains the timestamps of the key presses during the tapping experiment (if enabled).
 *   **`<output_filename>-graph-<timestamp>.svg`:** Contains a saved image of the plot at the end of the collection (if "Display graph" was enabled).
-*   **`config-<timestamp>.csv`:** Contains the settings used for the session, written next to the sample files.
+*   **`<output_filename>-config-<timestamp>.json`:** Contains the session options and experiment settings, written at startup.
 *   **`config.json`:** Contains the settings from the "Experiment settings" window.
+
+RR and ECG CSVs have a header and no index column. `time` is elapsed seconds; ECG `timestamp` is the sensor timestamp in nanoseconds and `ecg` is in microvolts. The `current_time` column is optional, and the RR file includes `sdNN` in the GUI’s sdNN mode.
 
 ## Architecture
 
 The Typer CLI and Qt worker use the same recording workflow. Bluetooth and
 CSV export are replaceable adapters, so the workflow can be tested without a
-sensor or real files. See [ADR-001](docs/decisions/ADR-001-recording-ports.md).
+sensor or real files. See [ADR-001](docs/decisions/ADR-001-recording-ports.md)
+and [ADR-002](docs/decisions/ADR-002-streaming-recording-output.md).
 
 ## Contributing
 
