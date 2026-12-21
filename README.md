@@ -2,6 +2,8 @@
 
 This repository contains the source code of a heart rate and ECG collector from a Polar H10 sensor. This application allows users to connect to a Polar H10 device, collect heart rate, RR intervals, and ECG data, visualize the data in real-time, and save it for further analysis.
 
+> **This is a fork.** It is based on the upstream project [mmuramatsu/Heart-rate-collector](https://github.com/mmuramatsu/Heart-rate-collector) and is maintained at [zew1me/Heart-rate-collector](https://github.com/zew1me/Heart-rate-collector). Requests for features and fixes are welcome here, and the maintainer is happy to add support for them. Please also raise them upstream, so the original project benefits. See [AGENTS.md](AGENTS.md) for how changes in this fork are organised.
+
 ## Features
 
 *   **Bluetooth Low Energy (BLE) Connectivity:** Scan for and connect to Polar H10 devices.
@@ -127,7 +129,7 @@ and [ADR-002](docs/decisions/ADR-002-streaming-recording-output.md).
 
 ## Contributing
 
-Contributions are welcome! If you have any ideas, suggestions, or bug reports, please open an issue or submit a pull request.
+Contributions are welcome. Open an issue or pull request here for fork-specific changes. For features, fixes, and bug reports that would help the original project, please also open them upstream at [mmuramatsu/Heart-rate-collector](https://github.com/mmuramatsu/Heart-rate-collector).
 
 CI runs the tests and Ruff's Pyflakes and unused-argument checks. To run the same checks locally after `uv sync --locked`:
 
@@ -136,7 +138,7 @@ uv run --locked ruff check .
 uv run --locked pytest
 ```
 
-Ruff configuration is in `ruff.toml`; prefix intentionally unused callback arguments with `_`.
+Ruff configuration is in `ruff.toml`; prefix intentionally unused callback arguments with `_`. Contributors and coding agents should also read [AGENTS.md](AGENTS.md).
 
 ## License
 
