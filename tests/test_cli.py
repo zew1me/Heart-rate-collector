@@ -132,7 +132,7 @@ def test_record_wires_the_options_to_the_session(monkeypatch, tmp_path):
     stub_session(monkeypatch, tmp_path)
 
     result = runner.invoke(cli.app, ['record', 'AA:BB', '--output', str(tmp_path / 'run'),
-                                     '--ecg', '--save-current-time', '--average-rr'])
+                                     '--ecg', '--save-current-time'])
 
     assert result.exit_code == 0
     session = StubSession.instances[-1]
@@ -140,8 +140,18 @@ def test_record_wires_the_options_to_the_session(monkeypatch, tmp_path):
     assert session.output == tmp_path / 'run'
     assert session.kwargs['capture_ecg'] is True
     assert session.kwargs['save_current_time'] is True
-    assert session.kwargs['settings'] == {'average_rr': True}
     assert session.kwargs['duration'] is None
+
+
+def test_record_rejects_the_removed_average_rr_option(monkeypatch, tmp_path):
+    stub_session(monkeypatch, tmp_path)
+
+    result = runner.invoke(cli.app, ['record', 'AA:BB', '--average-rr'])
+
+    # A script that still passes the flag fails instead of silently recording
+    assert result.exit_code == 2
+    assert 'No such option' in result.output
+    assert not StubSession.instances
 
 
 def test_record_passes_the_duration_to_the_session(monkeypatch, tmp_path):

@@ -185,15 +185,15 @@ def test_parse_rr_expands_beats_in_order_and_backdates_timestamps(tmp_path, monk
 
 def test_workflow_records_and_writes_through_ports(tmp_path):
     source = MemorySensor((HeartRateMeasurement(61, (1000.0, 968.75)),))
-    session = memory_session(tmp_path / 'not-written', source=source, settings={'average_rr': True})
+    session = memory_session(tmp_path / 'not-written', source=source, settings={'rr_window': '12'})
     session.on_started = session.request_stop
 
     result = asyncio.run(session.run())
 
     assert result.ok
-    assert result.rr_samples == 1
-    assert session.output.intervals == [984.375]
-    assert session.output.settings['average_rr'] is True
+    assert result.rr_samples == 2
+    assert session.output.intervals == [1000.0, 968.75]
+    assert session.output.settings['rr_window'] == '12'
     assert session.data_rr.current_time == []
     assert source.opened and source.closed
     assert not result.output_prefix.exists()
@@ -263,15 +263,18 @@ def test_expanded_rr_intervals_get_ordered_timestamps(monkeypatch, tmp_path):
     assert time_values[0] == pytest.approx(time_values[1] - 0.8, abs=0.01)
 
 
-def test_average_rr_stores_one_sample_per_packet(monkeypatch, tmp_path):
+# average_rr is a removed setting. A stale copy, for example in a hand-edited
+# config.json, must not bring averaging back.
+@pytest.mark.parametrize('settings', [{}, {'average_rr': True}], ids=['default', 'stale average_rr'])
+def test_every_rr_interval_of_a_packet_is_its_own_sample(monkeypatch, tmp_path, settings):
     packets = {HEART_RATE: [heart_rate_packet(60, [900, 1000])]}
-    session = build_session(monkeypatch, FakeClient(packets), tmp_path,
-                            settings={'average_rr': True})
+    session = build_session(monkeypatch, FakeClient(packets), tmp_path, settings=settings)
 
     result = asyncio.run(session.run())
 
-    assert result.rr_samples == 1
-    assert list(pd.read_csv(result.rr_file, index_col=0)['rr interval']) == pytest.approx([950], rel=0.01)
+    # The two intervals are never merged into their mean of 950 ms
+    assert result.rr_samples == 2
+    assert list(pd.read_csv(result.rr_file, index_col=0)['rr interval']) == pytest.approx([900, 1000], rel=0.01)
 
 
 @pytest.mark.parametrize(('samples', 'offsets_ns'), [
@@ -334,13 +337,14 @@ def test_save_current_time_adds_a_column(monkeypatch, tmp_path):
 def test_config_snapshot_records_the_settings(monkeypatch, tmp_path):
     packets = {HEART_RATE: [heart_rate_packet(70, [900])]}
     session = build_session(monkeypatch, FakeClient(packets), tmp_path,
-                            settings={'average_rr': True, 'rr_window': '12'})
+                            settings={'display_decision_boundary': True, 'rr_window': '12'})
 
     result = asyncio.run(session.run())
 
     config = pd.read_csv(result.config_file, index_col=0)
-    assert config['average_rr'].iloc[0]
+    assert config['display_decision_boundary'].iloc[0]
     assert str(config['rr_window'].iloc[0]) == '12'
+    assert 'average_rr' not in config.columns
 
 
 def test_request_stop_ends_the_recording(monkeypatch, tmp_path):

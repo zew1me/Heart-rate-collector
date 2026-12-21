@@ -51,8 +51,8 @@ and a Typer CLI (`lib/cli.py`). Python 3.10 or later.
   `Collect_window.py`, `Tapping_thread.py`, and others) form the PyQt5 GUI.
 - `lib/cli.py` is the Typer CLI. It must not import PyQt5, so it works on
   headless machines.
-- `lib/recording.py` owns the recording workflow: session, timing, RR
-  expansion or averaging, and sdNN. Its outbound ports are in
+- `lib/recording.py` owns the recording workflow: session, timing, one sample
+  per RR interval, and sdNN. Its outbound ports are in
   `lib/recording_ports.py`.
 - The adapters are `lib/ble.py` (Bleak), `lib/polar_packets.py` (packet
   decoding), and `lib/csv_output.py` (file naming and CSV writing).
@@ -69,7 +69,11 @@ and a Typer CLI (`lib/cli.py`). Python 3.10 or later.
   `tests/test_ble.py` and `tests/test_recording.py`. Real-device checks are
   manual; see `docs/bleak-macos-debug.md`.
 - BLE RR intervals arrive in 1/1024-second units. Convert them to milliseconds
-  before averaging, sdNN calculation, or export.
+  before sdNN calculation or export.
+- Record every RR interval of a notification as its own sample. Averaging them
+  was removed from this fork
+  ([ADR-003](docs/decisions/ADR-003-no-rr-averaging.md)); do not reintroduce it,
+  including when merging upstream.
 - Keep the CSV output stable (file names and columns). The GUI and CLI write the
   same files.
 - Do not commit recordings, CSV or SVG output, `config.json`, `.venv/`, caches,
