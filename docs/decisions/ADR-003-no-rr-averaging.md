@@ -32,8 +32,8 @@ before it by the sum of the intervals that follow it.
 - Keep averaging as an opt-in setting. It was already off by default, but it
   leaves a second code path, and a way to write values that are not beat
   intervals into the CSV that this project treats as its data.
-- Hide the control but keep the code. This leaves dead code behind a setting
-  that nothing can change.
+- Hide the control but keep the code. This leaves code that only a
+  hand-edited `config.json` could still reach.
 
 ## Consequences
 
