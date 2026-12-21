@@ -6,12 +6,14 @@ Run it with ``uv run --locked python -m lib.cli --help``.
 from __future__ import annotations
 
 import asyncio
+import math
 import signal
 from pathlib import Path
 
 import typer
 
 from lib.ble import describe_error, discover_devices, read_device_status
+from lib.recording import DEFAULT_FLUSH_INTERVAL_SECONDS
 from lib.wiring import create_recording_session
 
 app = typer.Typer(add_completion=False, no_args_is_help=True,
@@ -76,14 +78,20 @@ def record(device: str = typer.Argument(..., metavar='DEVICE',
            save_current_time: bool = typer.Option(False, '--save-current-time',
                                                   help='Also record the local machine time of every sample.'),
            average_rr: bool = typer.Option(False, '--average-rr',
-                                           help='Average the RR intervals of one BLE packet into a single sample.')):
+                                           help='Average the RR intervals of one BLE packet into a single sample.'),
+           flush_interval: float = typer.Option(DEFAULT_FLUSH_INTERVAL_SECONDS, '--flush-interval', min=0.0,
+                                                help='Seconds between writes to disk (0 writes on every poll).')):
     '''
     Record heart rate and RR intervals until Ctrl+C or --duration elapses.
 
-    The data is written to "<output>-rr-<timestamp>.csv" (and to
-    "<output>-ecg-<timestamp>.csv" with --ecg) next to a "config-<timestamp>.csv"
-    snapshot of the settings used for the session.
+    Samples are appended to "<output>-rr-<timestamp>.csv" (and to
+    "<output>-ecg-<timestamp>.csv" with --ecg) every --flush-interval seconds,
+    so the files can be followed while recording. Flushed rows survive a process
+    crash. Settings are saved to "<output>-config-<timestamp>.json" before connecting.
     '''
+
+    if not math.isfinite(flush_interval):
+        raise typer.BadParameter('must be finite', param_hint='--flush-interval')
 
     session = create_recording_session(device,
                                output,
@@ -91,11 +99,12 @@ def record(device: str = typer.Argument(..., metavar='DEVICE',
                                save_current_time=save_current_time,
                                settings={'average_rr': average_rr},
                                duration=duration or None,
+                               flush_interval=flush_interval,
                                log=typer.echo,
     )
 
-    # Turn Ctrl+C into a stop request so that the data recorded so far is saved
-    # and the device is disconnected instead of the process dying mid-stream.
+    # Turn Ctrl+C into a stop request so that the samples since the last flush
+    # are saved and the device is disconnected instead of the process dying mid-stream.
     # A second Ctrl+C aborts immediately if native connect or cleanup is stuck.
     presses = []
 

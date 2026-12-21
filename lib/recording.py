@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,8 @@ from lib.recording_ports import (
 SAMPLING_RATE_HZ = 130.0
 # How often the streaming loop checks for a stop request or a duration limit
 POLL_INTERVAL_SECONDS = 0.25
+# Default seconds between writes of the buffered samples to the output files
+DEFAULT_FLUSH_INTERVAL_SECONDS = 5.0
 
 # Settings used by the GUI settings window; also the defaults for the CLI
 DEFAULT_SETTINGS = {
@@ -62,6 +65,46 @@ class RecordingResult:
         return self.error is None
 
 
+class _SampleStream:
+    '''
+    Tracks which samples of one data object have been written to its sink.
+
+    After a write fails the stream is not retried, since a partial write could
+    duplicate rows.
+    '''
+
+    def __init__(self, label, data, open_sink):
+        self.label = label
+        self.data = data
+        self._open_sink = open_sink
+        self.sink = None
+        self.written = 0
+        self.failed = False
+
+    @property
+    def path(self):
+        return self.sink.path if self.sink is not None else None
+
+    def open(self):
+        try:
+            self.sink = self._open_sink()
+        except Exception as error:
+            raise OSError(f'{self.label}: {str(error) or type(error).__name__}') from error
+
+    def flush(self):
+        if self.sink is None or self.failed or len(self.data.time) <= self.written:
+            return
+        try:
+            self.written = self.sink.append(self.data, self.written)
+        except Exception as error:
+            self.failed = True
+            raise OSError(f'{self.label}: {str(error) or type(error).__name__}') from error
+
+    def close(self):
+        if self.sink is not None:
+            self.sink.close()
+
+
 class RecordingSession:
     '''
     Class responsible for recording HR/RR (and optionally ECG) data.
@@ -72,7 +115,7 @@ class RecordingSession:
 
     def __init__(self, address, output_prefix, capture_ecg=False, save_current_time=False,
                  settings=None, duration=None, on_started=None, on_point=None, log=print,
-                 *, source: SensorSource, output: RecordingOutput):
+                 flush_interval=DEFAULT_FLUSH_INTERVAL_SECONDS, *, source: SensorSource, output: RecordingOutput):
         '''
         Initialize the recording session
 
@@ -86,9 +129,14 @@ class RecordingSession:
             on_started (callable): called once the device starts streaming;
             on_point (callable): called with (x, y, state) for every processed point;
             log (callable): sink for the progress messages;
+            flush_interval (float): seconds between writes of new samples to the
+                output files (0 writes on every poll of the streaming loop);
             source (SensorSource): supplies decoded measurements;
             output (RecordingOutput): persists collected samples and settings.
         '''
+
+        if not math.isfinite(flush_interval) or flush_interval < 0:
+            raise ValueError('flush interval must be finite and nonnegative')
 
         self.address = address
         self.output_prefix = Path(output_prefix)
@@ -103,6 +151,7 @@ class RecordingSession:
         self.on_started = on_started
         self.on_point = on_point
         self.log = log
+        self.flush_interval = flush_interval
         self.source = source
         self.output = output
 
@@ -117,6 +166,12 @@ class RecordingSession:
         # This object stores the ECG data recorded
         self.data_ecg = Data_ecg()
 
+        self._rr_stream = _SampleStream('RR', self.data_rr, lambda: self.output.open_rr(
+            self.output_prefix, self.timestamp, self.save_current_time,
+            self.settings['representation_type'] == 1))
+        self._ecg_stream = _SampleStream('ECG', self.data_ecg, lambda: self.output.open_ecg(
+            self.output_prefix, self.timestamp, self.save_current_time))
+
     def request_stop(self):
         '''
         This function stop the data collection
@@ -129,7 +184,8 @@ class RecordingSession:
 
     async def run(self):
         '''
-        Connect to the device, record the data and save the output files.
+        Connect to the device and record, appending the data to the output files
+        as it arrives.
 
         Returns:
             RecordingResult: the files written and the error, if any
@@ -137,22 +193,82 @@ class RecordingSession:
 
         result = RecordingResult(output_prefix=self.output_prefix, timestamp=self.timestamp)
 
+        if self._stop_requested:
+            return result
+
+        errors = []
         try:
+            # Create and flush the headers before subscribing: the sensor may
+            # deliver samples as part of setup, before it reports readiness.
+            self.output.prepare(self.output_prefix)
+            result.config_file = self.output.write_settings(
+                self.output_prefix, self.timestamp, self._session_config())
+            self.log(f'------ Saved settings to "{result.config_file}" ------')
+            for stream in self._sample_streams():
+                stream.open()
+                self.log(f'------ Writing {stream.label} to "{stream.path}" ------')
             await self._record()
         except SensorSetupStopped:
             pass
         except Exception as error:
-            result.error = str(error) or type(error).__name__
-            self.log(f'Error: {result.error}')
+            errors.append(str(error) or type(error).__name__)
+            self.log(f'Error: {errors[-1]}')
+        finally:
+            # Write whatever arrived since the last flush, however the session
+            # ended, including a cancellation such as a second Ctrl+C.
+            save_errors = self._flush_all(final=True)
 
-        try:
-            self._save(result)
-        except Exception as error:
-            message = str(error) or type(error).__name__
-            result.error = f'{result.error}; could not save output: {message}' if result.error else message
+        for message in save_errors:
             self.log(f'Error: {message}')
+        if save_errors:
+            message = '; '.join(save_errors)
+            errors.append(f'could not save output: {message}' if errors else message)
+
+        result.rr_file = self._rr_stream.path
+        result.ecg_file = self._ecg_stream.path
+        result.rr_samples = len(self.data_rr.time)
+        result.ecg_samples = len(self.data_ecg.time)
+        result.error = '; '.join(errors) or None
 
         return result
+
+    def _session_config(self):
+        '''
+        Settings snapshot written next to the sample files.
+        '''
+
+        return {
+            'timestamp': self.timestamp,
+            'device': self.address,
+            'capture_ecg': self.capture_ecg,
+            'save_current_time': self.save_current_time,
+            'flush_interval_seconds': self.flush_interval,
+            'settings': dict(self.settings),
+        }
+
+    def _sample_streams(self):
+        return (self._rr_stream, self._ecg_stream) if self.capture_ecg else (self._rr_stream,)
+
+    def _flush_all(self, final=False):
+        '''
+        Append new samples to the output files.
+
+        Returns:
+            list[str]: one message per stream that failed to write
+        '''
+
+        errors = []
+        for stream in self._sample_streams():
+            try:
+                stream.flush()
+            except OSError as error:
+                errors.append(str(error))
+            if final:
+                try:
+                    stream.close()
+                except Exception as error:
+                    errors.append(f'{stream.label}: {str(error) or type(error).__name__}')
+        return errors
 
     async def _record(self):
         '''
@@ -181,14 +297,28 @@ class RecordingSession:
             if self.on_started is not None:
                 self.on_started()
 
-            deadline = time.monotonic() + self.duration if self.duration else None
+            now = time.monotonic()
+            deadline = now + self.duration if self.duration else None
+            interval = self.flush_interval or POLL_INTERVAL_SECONDS
+            next_flush = now + interval
             try:
                 while not self._stop_requested:
                     if self._disconnected:
                         raise RuntimeError('Sensor disconnected during recording')
-                    if deadline is not None and time.monotonic() >= deadline:
+                    now = time.monotonic()
+                    if deadline is not None and now >= deadline:
                         break
-                    await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                    if now >= next_flush:
+                        # Stop rather than collecting samples that can't be saved.
+                        errors = self._flush_all()
+                        if errors:
+                            raise OSError('; '.join(errors))
+                        now = time.monotonic()
+                        next_flush = now + interval
+                    wake_at = min(now + POLL_INTERVAL_SECONDS, next_flush)
+                    if deadline is not None:
+                        wake_at = min(wake_at, deadline)
+                    await asyncio.sleep(max(0, wake_at - now))
             finally:
                 self.log('------ Recording stopped  ------\n\n')
 
@@ -302,38 +432,3 @@ class RecordingSession:
             if self.save_current_time:
                 incremented_cur_t = cur_t + (sample_index * sampling_interval_delta)
                 self.data_ecg.current_time.append(incremented_cur_t.time())
-
-    def _save(self, result):
-        '''
-        Save the recorded data and the settings used for the session
-
-        Parameters:
-            result (RecordingResult): object filled with the written files
-        '''
-
-        result.rr_samples = len(self.data_rr.time)
-        result.ecg_samples = len(self.data_ecg.time)
-        self.output.prepare(self.output_prefix)
-        errors = []
-
-        def write(label, writer, *args):
-            try:
-                path = writer(self.output_prefix, self.timestamp, *args)
-            except Exception as error:
-                errors.append(f'{label}: {str(error) or type(error).__name__}')
-                return None
-            self.log(f'------ Saved {label} to "{path}" ------')
-            return path
-
-        if result.ecg_samples:
-            result.ecg_file = write('ECG', self.output.write_ecg, self.data_ecg, self.save_current_time)
-
-        if result.rr_samples:
-            result.rr_file = write(
-                'RR', self.output.write_rr, self.data_rr, self.save_current_time,
-                self.settings['representation_type_value'] == 'sdNN',
-            )
-
-        result.config_file = write('settings', self.output.write_settings, self.settings)
-        if errors:
-            raise OSError('; '.join(errors))

@@ -309,7 +309,7 @@ class Collect_window(QMainWindow):
                                 f'The recording stopped with an error:\n{result.error}\n\n{detail}')
             return
 
-        QMessageBox.about(self, "Process complete", "The processing is complete. All data are saved in .csv files.")
+        QMessageBox.about(self, "Process complete", "The processing is complete. All data are saved next to the output file name.")
         return
 
 
