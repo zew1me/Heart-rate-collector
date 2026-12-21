@@ -35,7 +35,6 @@ DEFAULT_SETTINGS = {
     'time_in_state_1': '40',
     'display_decision_boundary': False,
     'decision_boundary': '100',
-    'average_rr': False,
 }
 
 
@@ -203,14 +202,13 @@ class RecordingSession:
         base_t = received_at - self.data_rr.t0
         base_cur_t = datetime.datetime.fromtimestamp(received_at)
 
-        average_rr = self.settings.get('average_rr', False)
-        points = [float(np.mean(rr_intervals_ms))] if average_rr else rr_intervals_ms
         count = len(rr_intervals_ms)
 
-        for i, rr in enumerate(points):
-            # In all-points mode, anchor the newest beat at receipt and estimate
-            # earlier beat times with the intervals that follow them.
-            seconds_back = 0.0 if average_rr else sum(rr_intervals_ms[i + 1:]) / 1000.0
+        for i, rr in enumerate(rr_intervals_ms):
+            # Every interval of the notification is its own sample; they are never
+            # averaged. Anchor the newest beat at receipt and estimate earlier beat
+            # times with the intervals that follow them.
+            seconds_back = sum(rr_intervals_ms[i + 1:]) / 1000.0
             t = base_t - seconds_back
 
             self.data_rr.time.append(t)
@@ -225,13 +223,12 @@ class RecordingSession:
 
             self._process_rr_data_point(t, hr)
 
-            label = f'(mean of {count})' if average_rr else f'[{i + 1}/{count}]'
-            self.log(f'Time: {t} s,{ct_str}   Heart rate: {hr} bpm,       RR-interval {label}: {rr:.1f} ms')
+            self.log(f'Time: {t} s,{ct_str}   Heart rate: {hr} bpm,       RR-interval [{i + 1}/{count}]: {rr:.1f} ms')
 
     def _process_rr_data_point(self, t, hr):
         '''
         Process a single RR data point: compute sdNN, advance the state machine,
-        and report the point. Shared by both mean and expand modes.
+        and report the point.
 
         Parameters:
             t (float): elapsed time in seconds since t0

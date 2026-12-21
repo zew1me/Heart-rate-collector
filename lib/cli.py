@@ -74,9 +74,7 @@ def record(device: str = typer.Argument(..., metavar='DEVICE',
            ecg: bool = typer.Option(False, '--ecg',
                                     help='Also record ECG samples.'),
            save_current_time: bool = typer.Option(False, '--save-current-time',
-                                                  help='Also record the local machine time of every sample.'),
-           average_rr: bool = typer.Option(False, '--average-rr',
-                                           help='Average the RR intervals of one BLE packet into a single sample.')):
+                                                  help='Also record the local machine time of every sample.')):
     '''
     Record heart rate and RR intervals until Ctrl+C or --duration elapses.
 
@@ -89,7 +87,6 @@ def record(device: str = typer.Argument(..., metavar='DEVICE',
                                output,
                                capture_ecg=ecg,
                                save_current_time=save_current_time,
-                               settings={'average_rr': average_rr},
                                duration=duration or None,
                                log=typer.echo,
     )

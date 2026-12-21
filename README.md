@@ -100,7 +100,7 @@ uv run --locked python -m lib.cli record <identifier> --output recordings/sessio
 ```
 
 *   `record` stops after `--duration` seconds. The first Ctrl+C requests a graceful stop and attempts to save the recorded data. A second Ctrl+C forces an abort and may discard unsaved samples.
-*   `--save-current-time` and `--average-rr` behave like the checkboxes of the GUI.
+*   `--save-current-time` behaves like the "Save current time" checkbox of the GUI.
 *   Every command documents its options through `--help`, for example `uv run --locked python -m lib.cli record --help`.
 *   Plotting, the tapping experiment and the sdNN/decision-boundary settings remain GUI-only.
 
@@ -110,7 +110,7 @@ The CLI writes the same files as the GUI, next to the `--output` prefix: `<outpu
 
 Every sample file shares one timestamp per session and is written next to the chosen output name: in the working directory for the GUI, and next to the `--output` prefix for the command line interface.
 
-*   **`<output_filename>-rr-<timestamp>.csv`:** Contains heart rate (bpm) and RR intervals (milliseconds). RR intervals are converted from Bluetooth's 1/1024-second units before averaging, sdNN calculation, or export.
+*   **`<output_filename>-rr-<timestamp>.csv`:** Contains heart rate (bpm) and RR intervals (milliseconds). RR intervals are converted from Bluetooth's 1/1024-second units before sdNN calculation or export. A notification can carry several intervals: each is written as its own row and they are never averaged. The newest interval is stamped with the time the notification arrived, and earlier ones are placed before it using the intervals that follow them.
 *   **`<output_filename>-ecg-<timestamp>.csv`:** Contains the collected ECG data (if the "Collect ECG" option was enabled).
 *   **`<output_filename>-tapping-<timestamp>.csv`:** Contains the timestamps of the key presses during the tapping experiment (if enabled).
 *   **`<output_filename>-graph-<timestamp>.svg`:** Contains a saved image of the plot at the end of the collection (if "Display graph" was enabled).
