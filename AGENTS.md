@@ -70,6 +70,10 @@ and a Typer CLI (`lib/cli.py`). Python 3.10 or later.
   manual; see `docs/bleak-macos-debug.md`.
 - BLE RR intervals arrive in 1/1024-second units. Convert them to milliseconds
   before sdNN calculation or export.
+- Record every RR interval of a notification as its own sample. Averaging them
+  was removed from this fork
+  ([ADR-003](docs/decisions/ADR-003-no-rr-averaging.md)); do not reintroduce it,
+  including when merging upstream.
 - Keep the CSV output stable (file names and columns). The GUI and CLI write the
   same files.
 - Do not commit recordings, CSV or SVG output, `config.json`, `.venv/`, caches,
