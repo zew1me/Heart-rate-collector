@@ -263,9 +263,12 @@ def test_expanded_rr_intervals_get_ordered_timestamps(monkeypatch, tmp_path):
     assert time_values[0] == pytest.approx(time_values[1] - 0.8, abs=0.01)
 
 
-def test_every_rr_interval_of_a_packet_is_its_own_sample(monkeypatch, tmp_path):
+# average_rr is a removed setting. A stale copy, for example in a hand-edited
+# config.json, must not bring averaging back.
+@pytest.mark.parametrize('settings', [{}, {'average_rr': True}], ids=['default', 'stale average_rr'])
+def test_every_rr_interval_of_a_packet_is_its_own_sample(monkeypatch, tmp_path, settings):
     packets = {HEART_RATE: [heart_rate_packet(60, [900, 1000])]}
-    session = build_session(monkeypatch, FakeClient(packets), tmp_path)
+    session = build_session(monkeypatch, FakeClient(packets), tmp_path, settings=settings)
 
     result = asyncio.run(session.run())
 
