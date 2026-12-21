@@ -44,7 +44,10 @@ before it by the sum of the intervals that follow it.
 - A stale `average_rr` key, for example in a hand-edited `config.json`, has no
   effect on the recording. Like any other key, it is still copied to the config
   snapshot.
-- This fork diverges from upstream here. When merging upstream, keep the
-  per-interval path in `lib/recording.py`, `lib/cli.py` and `app.py`.
+- This fork diverges from upstream here. Upstream implements averaging in
+  `lib/Data_collector.py` and `app.py`, while this fork's recording logic lives
+  in `lib/recording.py`. A merge can therefore bring the mode back through
+  those two upstream files. When merging upstream, drop its averaging code and
+  keep the per-interval path.
 - ADR-001's decision to use ports and adapters stands. Only its mention of
   averaging is outdated.
